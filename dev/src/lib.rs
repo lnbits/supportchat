@@ -1,6 +1,9 @@
+mod agents;
 mod api;
+mod billing;
 mod host;
 mod input;
+mod payouts;
 mod views;
 
 use serde_json::{json, Value};
@@ -31,6 +34,8 @@ fn run(input: &str, handler: fn(&Value) -> Reply) -> String {
 macro_rules! routes {
     ($($name:ident),+ $(,)?) => {
         impl Guest for Extension {
+            fn fund(input:String)->String { billing::lnurl(&input,false) }
+            fn callback(input:String)->String { billing::lnurl(&input,true) }
             $(fn $name(input:String) -> String { run(&input, api::$name) })+
         }
     };
@@ -53,6 +58,16 @@ routes!(
     get_public_inbox,
     start_conversation,
     get_public_conversation,
-    post_public_message
+    post_public_message,
+    wallets,
+    recover_split,
+    payouts,
+    agent_grant,
+    agent_chat,
+    quote,
+    charge,
+    reconcile,
+    record_payment,
+    remind
 );
 export!(Extension);

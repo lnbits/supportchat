@@ -1,85 +1,162 @@
 {
   "id": "supportchat",
   "name": "Support Chat",
-  "short_description": "Run simple public support inboxes with live chat threads.",
+  "short_description": "Run live support inboxes with paid messages, tips and LNURL balances.",
   "version": "0.3.0",
-  "min_lnbits_version": "1.5.6",
-
+  "min_lnbits_version": "1.8.0-rc1",
   "extension_type": "wasm",
   "wasm": {
     "module": "wasm/module.wasm",
     "exports": [
       {
         "name": "create-inbox",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "update-inbox",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "list-inboxes",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "delete-inbox",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "list-conversations",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "list-messages",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "reply-conversation",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "update-conversation",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "resolve-conversation",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "mark-conversation-read",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "add-internal-note",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "list-canned-replies",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "save-canned-reply",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "delete-canned-reply",
-        "visibility": "authenticated"
+        "visibility": "authenticated",
+        "sync": true
       },
       {
         "name": "get-public-inbox",
-        "visibility": "public"
+        "visibility": "public",
+        "sync": true
       },
       {
         "name": "start-conversation",
-        "visibility": "public"
+        "visibility": "public",
+        "sync": true
       },
       {
         "name": "get-public-conversation",
-        "visibility": "public"
+        "visibility": "public",
+        "sync": true
       },
       {
         "name": "post-public-message",
-        "visibility": "public"
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "wallets",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "charge",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "reconcile",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "fund",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "callback",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "record-payment",
+        "visibility": "event",
+        "sync": true
+      },
+      {
+        "name": "remind",
+        "visibility": "event",
+        "sync": true
+      },
+      {
+        "name": "payouts",
+        "visibility": "event",
+        "sync": true
+      },
+      {
+        "name": "recover-split",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "agent-grant",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "agent-chat",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "quote",
+        "visibility": "public",
+        "sync": true
       }
     ]
   },
@@ -104,10 +181,14 @@
       "path_params": {
         "conversation_id": "conversationId"
       }
+    },
+    {
+      "path": "/supportchat/agent",
+      "entrypoint": "ui/agent.html",
+      "auth": "public"
     }
   ],
   "openapi": "wasm/openapi.json",
-
   "api_routes": [
     {
       "method": "POST",
@@ -236,6 +317,10 @@
       "auth": "public",
       "path_params": {
         "inbox_id": "inboxId"
+      },
+      "ownerContext": {
+        "table": "inboxes",
+        "idParam": "inboxId"
       }
     },
     {
@@ -245,6 +330,10 @@
       "auth": "public",
       "path_params": {
         "inbox_id": "inboxId"
+      },
+      "ownerContext": {
+        "table": "inboxes",
+        "idParam": "inboxId"
       }
     },
     {
@@ -254,6 +343,10 @@
       "auth": "public",
       "path_params": {
         "conversation_id": "conversationId"
+      },
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
       }
     },
     {
@@ -263,6 +356,114 @@
       "auth": "public",
       "path_params": {
         "conversation_id": "conversationId"
+      },
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
+      }
+    },
+    {
+      "path": "/wallets",
+      "method": "GET",
+      "auth": "user",
+      "export": "wallets"
+    },
+    {
+      "path": "/public/conversations/{conversation_id}/charge",
+      "method": "POST",
+      "auth": "public",
+      "export": "charge",
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
+      },
+      "path_params": {
+        "conversation_id": "conversationId"
+      }
+    },
+    {
+      "path": "/public/conversations/{conversation_id}/settle",
+      "method": "POST",
+      "auth": "public",
+      "export": "reconcile",
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
+      },
+      "path_params": {
+        "conversation_id": "conversationId"
+      }
+    },
+    {
+      "path": "/lnurl/{fund_id}",
+      "method": "GET",
+      "auth": "public",
+      "export": "fund",
+      "ownerContext": {
+        "table": "funding",
+        "idParam": "fundId"
+      },
+      "path_params": {
+        "fund_id": "fundId"
+      },
+      "response_mode": "http"
+    },
+    {
+      "path": "/lnurl/cb/{fund_id}",
+      "method": "GET",
+      "auth": "public",
+      "export": "callback",
+      "ownerContext": {
+        "table": "funding",
+        "idParam": "fundId"
+      },
+      "path_params": {
+        "fund_id": "fundId"
+      },
+      "response_mode": "http"
+    },
+    {
+      "path": "/splits/{split_id}/recover",
+      "method": "POST",
+      "auth": "user",
+      "export": "recover-split",
+      "path_params": {
+        "split_id": "splitId"
+      }
+    },
+    {
+      "path": "/conversations/{conversation_id}/access",
+      "method": "POST",
+      "auth": "user",
+      "export": "agent-grant",
+      "path_params": {
+        "conversation_id": "conversationId"
+      }
+    },
+    {
+      "path": "/agent/{access_id}",
+      "method": "POST",
+      "auth": "public",
+      "export": "agent-chat",
+      "path_params": {
+        "access_id": "accessId"
+      },
+      "ownerContext": {
+        "table": "agent_grants",
+        "idParam": "accessId"
+      }
+    },
+    {
+      "path": "/public/conversations/{conversation_id}/quote",
+      "method": "POST",
+      "auth": "public",
+      "export": "quote",
+      "path_params": {
+        "conversation_id": "conversationId"
+      },
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
       }
     }
   ],
@@ -276,103 +477,76 @@
       "description": "Create and update support chat inboxes, conversations, and messages."
     },
     {
-      "id": "ext.storage.read_public",
-      "description": "Read public support inbox and conversation fields.",
-      "policies": [
-        {
-          "table_name": "inboxes",
-          "public_fields": [
-            "id",
-            "name",
-            "welcome_message",
-            "is_active",
-            "accent_color",
-            "launcher_text",
-            "offline_message",
-            "office_hours_enabled",
-            "office_hours_start",
-            "office_hours_end"
-          ]
-        },
-        {
-          "table_name": "conversations",
-          "source_id_field": "inbox_id",
-          "public_fields": [
-            "id",
-            "inbox_id",
-            "visitor_name",
-            "subject",
-            "status",
-            "priority",
-            "tags",
-            "agent_last_read_at",
-            "snoozed_until",
-            "created_at",
-            "updated_at",
-            "last_message_at"
-          ]
-        },
-        {
-          "table_name": "messages",
-          "source_id_field": "conversation_id",
-          "public_fields": [
-            "id",
-            "conversation_id",
-            "inbox_id",
-            "sender_type",
-            "sender_name",
-            "body",
-            "created_at"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ext.storage.append_public",
-      "description": "Create public conversations and visitor messages.",
-      "policies": [
-        {
-          "table": "conversations",
-          "source_table": "inboxes",
-          "source_id_field": "inbox_id",
-          "allowed_fields": [
-            "visitor_name",
-            "visitor_email",
-            "subject",
-            "status",
-            "priority",
-            "tags",
-            "agent_last_read_at",
-            "snoozed_until",
-            "created_at",
-            "updated_at",
-            "last_message_at"
-          ],
-          "max_rows_per_source": 10000
-        },
-        {
-          "table": "messages",
-          "source_table": "conversations",
-          "source_id_field": "conversation_id",
-          "allowed_fields": [
-            "inbox_id",
-            "sender_type",
-            "sender_name",
-            "body",
-            "created_at"
-          ],
-          "max_rows_per_source": 1000
-        }
-      ]
-    },
-    {
       "id": "websocket.publish",
       "description": "Publish live support chat updates to extension websocket channels.",
-      "policies": [{"max_messages_per_second": 20}]
+      "policies": [
+        {
+          "max_messages_per_second": 20
+        }
+      ]
     },
     {
       "id": "websocket.subscribe",
       "description": "Subscribe support chat pages to extension websocket channels."
+    },
+    {
+      "id": "ext.storage.transaction",
+      "description": "Claim each settlement and balance debit exactly once."
+    },
+    {
+      "id": "wallet.list",
+      "description": "Choose an owned receiving wallet."
+    },
+    {
+      "id": "wallet.invoice_status",
+      "description": "Verify invoice source and paid amount before delivery."
+    },
+    {
+      "id": "wallet.create_invoice_public",
+      "description": "Issue invoices for visitor messages, credit and tips.",
+      "policies": [
+        {
+          "table": "charges",
+          "wallet_field": "wallet"
+        }
+      ]
+    },
+    {
+      "id": "utils.basic",
+      "description": "Validate Lightning invoice hashes and amounts."
+    },
+    {
+      "id": "wallet.pay_invoice_background",
+      "description": "Pay an agent share of settled messages under your wallet grant."
+    },
+    {
+      "id": "scheduler.user",
+      "description": "Schedule approved payouts and optional unread notifications.",
+      "policies": [
+        {
+          "handler": "remind",
+          "cron_expression": "*/5 * * * *",
+          "timezone": "UTC",
+          "max_jobs_per_user": 1
+        },
+        {
+          "handler": "payouts",
+          "cron_expression": "* * * * *",
+          "timezone": "UTC",
+          "max_jobs_per_user": 1
+        }
+      ]
+    },
+    {
+      "id": "notifications.send_user_notification",
+      "description": "Notify the inbox owner using saved LNbits channels."
+    },
+    {
+      "id": "wallet.payments.read",
+      "description": "Check outgoing Support Chat payments for interrupted agent transfers."
     }
-  ]
+  ],
+  "events": {
+    "onInvoicePaid": "record-payment"
+  }
 }

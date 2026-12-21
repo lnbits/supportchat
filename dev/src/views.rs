@@ -70,7 +70,7 @@ pub fn inbox(row: &Value) -> Value {
         current >= start || current < end
     };
     json!({
-        "id":row["id"], "name":row["name"], "welcomeMessage":row["welcome_message"], "isActive":active,
+        "id":row["id"], "name":row["name"], "welcomeMessage":row["welcome_message"], "isActive":active,"currency":row["currency"],"rate":i(&row["rate"]),"tips":row["tips"]==true,"topup":row["topup"]==true,
         "accentColor":color(&row["accent_color"],"#f2a900"), "launcherText":text(&row["launcher_text"],40,LAUNCHER),
         "offlineMessage":text(&row["offline_message"],280,OFFLINE), "officeHoursEnabled":enabled,
         "officeHoursStart":start,"officeHoursEnd":end,"isOnline":active&&(!enabled||open),
@@ -97,7 +97,7 @@ pub fn private_conversation(row: &Value, messages: &[&Value]) -> Value {
         .fold(i(&row["last_message_at"]), i64::max);
     merge(
         &mut result,
-        json!({"visitorEmail":row["visitor_email"],"priority":choice(&row["priority"],&PRIORITIES,"normal"),
+        json!({"hasAgentAccess":!s(&row["access_id"]).is_empty(),"agentAddress":row["assigned_agent"],"visitorEmail":row["visitor_email"],"priority":choice(&row["priority"],&PRIORITIES,"normal"),
         "tags":tags(&row["tags"]),"unreadCount":unread,"agentLastReadAt":read,"snoozedUntil":i(&row["snoozed_until"]).max(0),"lastMessageAt":last}),
     );
     result

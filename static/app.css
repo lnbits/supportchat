@@ -249,3 +249,42 @@ textarea.sc-input {
     grid-column: auto;
   }
 }
+
+.sc-panel,
+.sc-row > *,
+.sc-details-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sc-panel canvas {
+  max-width: 100%;
+  height: auto;
+}
+.sc-panel summary {
+  cursor: pointer;
+}
+body.body--light,
+.body--light .sc-shell {
+  background: #f5f6f8;
+  color: #17212b;
+}
+.body--light .sc-panel,
+.body--light .sc-input {
+  background: #fff;
+  border-color: #b7bfca;
+  color: #17212b;
+}
+.body--light .sc-muted,
+.body--light .sc-empty,
+.body--light .sc-presence,
+.body--light .sc-message-meta {
+  color: #485565;
+}
+.body--light .sc-bubble,
+.body--light .sc-badge {
+  background: #ebeff5;
+  color: #17212b;
+}
+.body--light .sc-message--agent .sc-bubble {
+  background: #d7eddf;
+}

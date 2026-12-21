@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Assigned support ticket</title>
+    <link
+      rel="stylesheet"
+      href="/ext-assets/supportchat/_lnbits/bundle.min.css"
+    />
+    <link rel="stylesheet" href="/ext-assets/supportchat/app.css" />
+  </head>
+  <body data-theme="bitcoin" class="body--dark">
+    <main class="sc-shell q-pa-md column items-center">
+      <section class="sc-public-card sc-panel q-pa-md">
+        <h1 class="text-h5">Assigned ticket</h1>
+        <label
+          >Private agent code
+          <input
+            type="password"
+            class="sc-input"
+            autocomplete="off"
+            id="code"
+          />
+        </label>
+        <button type="button" class="q-btn q-my-md" id="refresh">
+          Open or refresh
+        </button>
+        <div id="status" role="status"></div>
+        <div id="thread" class="sc-thread"></div>
+        <div id="compose" hidden>
+          <label
+            >Reply
+            <textarea class="sc-input" id="reply" maxlength="2000"></textarea>
+          </label>
+          <button type="button" class="q-btn bg-primary q-mt-md" id="submit">
+            Send
+          </button>
+        </div>
+      </section>
+    </main>
+    <script src="/ext-assets/supportchat/lnbits-extension-sdk.js"></script>
+    <script src="/ext-assets/supportchat/agent.js"></script>
+  </body>
+</html>

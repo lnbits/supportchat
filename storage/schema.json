@@ -50,6 +50,42 @@
         {
           "name": "updated_at",
           "type": "datetime"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "rate",
+          "type": "integer"
+        },
+        {
+          "name": "tips",
+          "type": "boolean"
+        },
+        {
+          "name": "topup",
+          "type": "boolean"
+        },
+        {
+          "name": "origin",
+          "type": "string"
+        },
+        {
+          "name": "split",
+          "type": "integer"
+        },
+        {
+          "name": "agent",
+          "type": "string"
+        },
+        {
+          "name": "reminder",
+          "type": "string"
+        },
+        {
+          "name": "currency",
+          "type": "string"
         }
       ]
     },
@@ -107,6 +143,18 @@
         {
           "name": "last_message_at",
           "type": "datetime"
+        },
+        {
+          "name": "visible",
+          "type": "boolean"
+        },
+        {
+          "name": "assigned_agent",
+          "type": "string"
+        },
+        {
+          "name": "access_id",
+          "type": "string"
         }
       ]
     },
@@ -195,6 +243,202 @@
         {
           "name": "updated_at",
           "type": "datetime"
+        }
+      ]
+    },
+    "funding": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        }
+      ]
+    },
+    "balances": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "credit",
+          "type": "integer"
+        },
+        {
+          "name": "fund_id",
+          "type": "string"
+        }
+      ]
+    },
+    "charges": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "type": "integer"
+        },
+        {
+          "name": "body",
+          "type": "string"
+        },
+        {
+          "name": "sender",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "type": "string"
+        },
+        {
+          "name": "invoice",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "type": "string"
+        },
+        {
+          "name": "share",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    "reminders": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "inbox_id",
+          "type": "string"
+        },
+        {
+          "name": "due",
+          "type": "integer"
+        },
+        {
+          "name": "sent_at",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    "splits": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "type": "integer"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    "agent_grants": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "digest",
+          "type": "string"
+        },
+        {
+          "name": "permission",
+          "type": "string"
+        },
+        {
+          "name": "expires",
+          "type": "integer"
+        }
+      ]
+    },
+    "dispatches": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "split_id",
+          "type": "string"
+        }
+      ]
+    },
+    "debits": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "message_id",
+          "type": "string"
         }
       ]
     }

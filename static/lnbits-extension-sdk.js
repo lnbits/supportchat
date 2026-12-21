@@ -3,12 +3,22 @@
   const bridgeEventHandlers = new Map()
   const LOG_PREFIX = '[supportchat extension]'
 
+  function theme(snapshot) {
+    if (!snapshot) return
+    document.body.classList.toggle('body--dark', !!snapshot.dark)
+    document.body.classList.toggle('body--light', !snapshot.dark)
+    if (snapshot.name) document.body.dataset.theme = snapshot.name
+  }
+
   function createLNbitsSupportChatClient({extensionId}) {
     const baseUrl = `/api/v1/ext/${extensionId}`
 
     return {
       context() {
-        return bridgeRequest({action: 'context'})
+        return bridgeRequest({action: 'context'}).then(context => {
+          theme(context.theme)
+          return context
+        })
       },
 
       notify(message, level = 'info') {
@@ -43,6 +53,70 @@
           key,
           value
         })
+      },
+
+      requestGrant(walletId, maxAmount, external) {
+        return bridgeRequest({
+          action: 'permissions.request',
+          permissions: [
+            {
+              id: 'wallet.pay_invoice_background',
+              grant: {
+                walletId,
+                maxAmount,
+                destinationPolicy: external
+                  ? 'external_allowed'
+                  : 'own_wallets_only'
+              }
+            }
+          ]
+        })
+      },
+
+      agentGrant(id, permission) {
+        return request(
+          `${baseUrl}/conversations/${encodeURIComponent(id)}/access`,
+          {method: 'POST', body: {permission}}
+        )
+      },
+
+      agentChat(id, secret, body) {
+        return request(`${baseUrl}/agent/${encodeURIComponent(id)}`, {
+          method: 'POST',
+          body: body ? {secret, body} : {secret}
+        })
+      },
+
+      recoverSplit(id) {
+        return request(`${baseUrl}/splits/${encodeURIComponent(id)}/recover`, {
+          method: 'POST',
+          body: {}
+        })
+      },
+
+      quote(id, body) {
+        return request(
+          `${baseUrl}/public/conversations/${encodeURIComponent(id)}/quote`,
+          {method: 'POST', body: {body}}
+        )
+      },
+
+      wallets() {
+        return request(`${baseUrl}/wallets`)
+      },
+
+      charge(id, kind, amount) {
+        return request(
+          `${baseUrl}/public/conversations/${encodeURIComponent(id)}/charge`,
+          {method: 'POST', body: {kind, amount}}
+        )
+      },
+
+      reconcile(id, paymentHash) {
+        return request(
+          `${baseUrl}/public/conversations/${encodeURIComponent(id)}/settle`,
+          {method: 'POST', body: paymentHash ? {paymentHash} : {}}
+        )
       },
 
       createInbox(payload) {
@@ -174,7 +248,9 @@
       },
 
       getPublicInbox(inboxId) {
-        return request(`${baseUrl}/public/inboxes/${encodeURIComponent(inboxId)}`)
+        return request(
+          `${baseUrl}/public/inboxes/${encodeURIComponent(inboxId)}`
+        )
       },
 
       startConversation(inboxId, payload) {
@@ -245,14 +321,16 @@
     })
       .then(unwrapRuntimeResponse)
       .catch(error => {
-        logFailure('API request failed.', {method, path, body, error})
+        logFailure('API request failed.')
         throw error
       })
   }
 
   function subscribeWebsocket(itemId, callback) {
     if (typeof callback !== 'function') {
-      return Promise.reject(new Error('Websocket subscription needs a callback.'))
+      return Promise.reject(
+        new Error('Websocket subscription needs a callback.')
+      )
     }
 
     const subscriptionId = requestId()
@@ -400,6 +478,7 @@
       const message = event.data
       if (!message || message.type !== 'lnbits-extension:event') return
 
+      if (message.event === 'ui.theme') theme(message.data)
       const handler = bridgeEventHandlers.get(message.subscriptionId)
       if (!handler) return
       handler(message)
@@ -433,9 +512,9 @@
     return value instanceof Error ? value.message : String(value)
   }
 
-  function logFailure(message, details = {}) {
+  function logFailure(message) {
     if (!window.console || typeof window.console.error !== 'function') return
-    window.console.error(LOG_PREFIX, message, details)
+    window.console.error(LOG_PREFIX, message)
   }
 
   window.createLNbitsSupportChatClient = createLNbitsSupportChatClient

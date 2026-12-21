@@ -3,6 +3,10 @@ const client = window.createLNbitsSupportChatClient({
 })
 
 const state = {
+  wallets: [],
+  currencies: [],
+  agentCode: null,
+  splits: [],
   cannedReplies: [],
   cannedReplyForm: {title: '', body: ''},
   conversations: [],
@@ -28,6 +32,12 @@ init()
 
 async function init() {
   render()
+  await withError(async () => {
+    await client.context()
+    const {wallets, currencies} = await client.wallets()
+    state.wallets = wallets
+    state.currencies = currencies
+  }, 'Could not load receiving wallets.')
   await fetchInboxes()
 }
 
@@ -71,6 +81,15 @@ async function fetchInboxes() {
 async function saveInbox() {
   const container = byId('inbox-form')
   const payload = {
+    origin: new URL(window.location.href).origin,
+    wallet: fieldValue(container, 'wallet'),
+    rate: Number(fieldValue(container, 'rate')),
+    currency: fieldValue(container, 'currency'),
+    tips: !!container.querySelector('[name="tips"]')?.checked,
+    topup: !!container.querySelector('[name="topup"]')?.checked,
+    agent: fieldValue(container, 'agent'),
+    split: Number(fieldValue(container, 'split')),
+    reminder: fieldValue(container, 'reminder'),
     name: fieldValue(container, 'name'),
     welcomeMessage: fieldValue(container, 'welcomeMessage'),
     isActive: Boolean(container?.querySelector('[name="isActive"]')?.checked),
@@ -84,6 +103,7 @@ async function saveInbox() {
     officeHoursEnd: Number(fieldValue(container, 'officeHoursEnd'))
   }
   await withError(async () => {
+    state.form = {...state.form, ...payload}
     state.loading = 'saving'
     render()
     const response = state.form.id
@@ -160,6 +180,8 @@ async function selectConversation(conversationId) {
     state.conversations.find(item => item.id === conversationId) || null
   if (!conversation) return
   state.selectedConversation = conversation
+  state.agentCode = null
+  state.splits = []
   state.internalNoteDraft = ''
   state.replyDraft = ''
   render()
@@ -179,10 +201,13 @@ async function fetchMessages() {
   await withError(async () => {
     state.loading = 'messages'
     render()
-    const response = await client.listMessages(state.selectedConversation.id, {
-      rowsPerPage: 200
+    const id = state.selectedConversation.id
+    const response = await client.listMessages(id, {
+      rowsPerPage: 50
     })
+    if (state.selectedConversation?.id !== id) return
     state.messages = response.messages || []
+    state.splits = response.splits || []
   }, 'Could not load messages.')
   state.loading = ''
   render()
@@ -249,6 +274,7 @@ async function saveConversationDetails() {
   await updateSelectedConversation({
     status: fieldValue(container, 'status'),
     priority: fieldValue(container, 'priority'),
+    agentAddress: fieldValue(container, 'agentAddress'),
     tags: fieldValue(container, 'tags')
   })
 }
@@ -329,12 +355,7 @@ async function subscribeConversation(conversationId) {
     `conversation:${conversationId}`,
     event => {
       if (event.event !== 'websocket.message') return
-      const data = event.data || {}
-      if (data.message) addMessage(data.message)
-      if (data.conversation) state.selectedConversation = data.conversation
-      fetchConversations()
-      render()
-      scrollThreadToBottom()
+      if (conversationId === state.selectedConversation?.id) fetchMessages()
     }
   )
 }
@@ -350,6 +371,7 @@ function editInbox(inboxId) {
   const inbox = state.inboxes.find(item => item.id === inboxId)
   if (!inbox) return
   state.form = {
+    ...inbox,
     id: inbox.id,
     name: inbox.name,
     welcomeMessage: inbox.welcomeMessage,
@@ -496,6 +518,42 @@ function renderInboxForm() {
           )}" />
         </label>
       </div>
+      <details>
+        <summary>Billing and reminders</summary>
+        <div class="q-gutter-sm q-mt-sm">
+          <label class="block">Receiving wallet
+            <select class="sc-input" name="wallet">
+              <option value="">Free chat</option>
+              ${state.wallets.map(w => `<option value="${attr(w.value)}" ${w.value === state.form.wallet ? 'selected' : ''}>${escapeHtml(w.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="block">Price currency
+            <select class="sc-input" name="currency">${selectOptions(['sat', ...state.currencies], state.form.currency || 'sat')}</select>
+          </label>
+          <label class="block">Thousandths per character (0 for free, 1000 for one unit)
+            <input class="sc-input" name="rate" type="number" min="0" max="500000" value="${attr(state.form.rate || 0)}">
+          </label>
+          <label class="block"><input type="checkbox" name="topup" ${state.form.topup ? 'checked' : ''}> Allow prepaid LNURL credit</label>
+          <label class="block"><input type="checkbox" name="tips" ${state.form.tips ? 'checked' : ''}> Accept tips</label>
+          <label class="block">Default agent Lightning address
+            <input class="sc-input" name="agent" placeholder="agent@example.com" value="${attr(state.form.agent || '')}">
+          </label>
+          <label class="block">Agent share of message fees (%)
+            <input class="sc-input" name="split" type="number" min="0" max="100" value="${attr(state.form.split || 0)}">
+          </label>
+          <p>Agent payments require a background spending grant. Shares round down to whole sats. The owner pays routing fees. Outstanding invoices keep their original destination.</p>
+          <label class="block">Maximum agent payment (sats)
+            <input class="sc-input" name="maxAmount" type="number" min="1" max="1000000" value="1000">
+          </label>
+          <label class="block"><input type="checkbox" name="external"> Allow external destinations</label>
+          <button type="button" class="q-btn" data-action="grant">Review wallet grant</button>
+          <p>Approve this separately for payouts. Use LNbits permissions to change or revoke it.</p>
+          <label class="block">Unread reminder via account settings
+            <select class="sc-input" name="reminder">${selectOptions(['', 'email', 'telegram', 'nostr'], state.form.reminder, 'Disabled')}</select>
+          </label>
+          <p>After 15 minutes, then hourly until read. Configure the channel in LNbits.</p>
+        </div>
+      </details>
       <button class="q-btn bg-primary text-white full-width" type="button" data-action="save-inbox" ${
         ['inboxes', 'saving'].includes(state.loading) ? 'disabled' : ''
       }>${state.form.id ? 'Save inbox' : 'Create inbox'}</button>
@@ -691,7 +749,30 @@ function renderConversationThread() {
         }
       </div>
 
+      <details class="q-mb-sm" ${state.agentCode?.id === state.selectedConversation.id ? 'open' : ''}>
+        <summary>Delegate this ticket</summary>
+        <p>Send the agent a code privately and direct them to <span class="sc-url">${escapeHtml(new URL('/ext/supportchat/agent', window.location.href).href)}</span>. Codes expire in 24 hours. Issuing a new code replaces the previous one.</p>
+        <button class="q-btn" data-action="agent-access" data-id="read">Read only</button>
+        <button class="q-btn" data-action="agent-access" data-id="reply">Read and reply</button>
+        <button class="q-btn" data-action="agent-access" data-id="revoke">Revoke</button>
+        ${state.agentCode?.id === state.selectedConversation.id ? `<textarea readonly class="sc-input" aria-label="Private agent code">${escapeHtml(state.agentCode.code)}</textarea>` : ''}
+      </details>
+      ${
+        state.splits.length
+          ? `<details class="q-mb-sm"><summary>Recent agent payments</summary>
+      ${state.splits
+        .map(
+          p => `<p class="sc-url">${escapeHtml(p.agent)} · ${Number(p.amount)} sats · ${escapeHtml(p.state)}<br>${escapeHtml(p.hash || p.id)}
+      ${p.state === 'review' && p.hash ? `<button type="button" class="q-btn" data-id="${attr(p.id)}" data-action="recover">Verify transfer</button>` : ''}</p>`
+        )
+        .join('')}
+      <p>Reserved entries are queued for automatic payment. Verify review entries against wallet history before taking action.</p></details>`
+          : ''
+      }
       <div id="conversation-details" class="sc-details-grid q-mb-md">
+        <label class="sc-details-tags">Assigned agent Lightning address
+          <input class="sc-input" name="agentAddress" placeholder="Use inbox default" value="${attr(state.selectedConversation.agentAddress || '')}">
+        </label>
         <label>
           <span class="text-caption sc-muted">Status</span>
           <select class="sc-input" name="status" data-testid="conversation-status">
@@ -791,6 +872,37 @@ function bindEvents() {
       const id = target.dataset.id
       if (action === 'refresh-inboxes') fetchInboxes()
       if (action === 'save-inbox') saveInbox()
+      if (action === 'agent-access')
+        withError(async () => {
+          const ticket = state.selectedConversation.id
+          const result = await client.agentGrant(ticket, id)
+          state.agentCode = result.code ? {id: ticket, code: result.code} : null
+          if (!result.code) await client.notify('Agent access revoked')
+          render()
+        }, 'Could not change agent access.')
+      if (action === 'grant')
+        withError(async () => {
+          const form = byId('inbox-form')
+          const wallet = fieldValue(form, 'wallet')
+          const max = Number(fieldValue(form, 'maxAmount'))
+          if (!wallet || !Number.isSafeInteger(max) || max < 1 || max > 1000000)
+            throw new Error('Choose a wallet and a valid limit.')
+          await client.requestGrant(
+            wallet,
+            max,
+            form.querySelector('[name="external"]').checked
+          )
+        }, 'Could not request grant.')
+      if (action === 'recover')
+        withError(async () => {
+          const {paid} = await client.recoverSplit(id)
+          await client.notify(
+            paid
+              ? 'Payment confirmed'
+              : 'Payment remains uncertain. Check wallet history.'
+          )
+          await fetchMessages()
+        }, 'Could not verify transfer.')
       if (action === 'cancel-edit') {
         state.form = emptyForm()
         render()
@@ -817,9 +929,7 @@ function bindEvents() {
   if (priorityFilter) {
     priorityFilter.addEventListener('change', fetchConversations)
   }
-  const cannedSelect = root.querySelector(
-    '[data-action="choose-canned-reply"]'
-  )
+  const cannedSelect = root.querySelector('[data-action="choose-canned-reply"]')
   if (cannedSelect) {
     cannedSelect.addEventListener('change', event => {
       applyCannedReply(event.currentTarget.value)

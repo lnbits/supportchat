@@ -150,9 +150,7 @@ test('each browser posts and remembers its own message name', async () => {
   bob.fields['message-box'] = {name: 'Bob', body: 'From Bob'}
   await vm.runInContext('postMessage()', bob.context)
 
-  assert.deepEqual(alice.postedMessages, [
-    {name: 'Alice', body: 'From Alice'}
-  ])
+  assert.deepEqual(alice.postedMessages, [{name: 'Alice', body: 'From Alice'}])
   assert.deepEqual(bob.postedMessages, [{name: 'Bob', body: 'From Bob'}])
   assert.deepEqual(alice.sessionWrites, [
     {key: 'conversation:inbox-1', value: 'conversation-1'},
@@ -184,4 +182,188 @@ test('the conversation creator keeps their name after the route change', async (
     {key: 'conversation:inbox-1', value: 'conversation-1'}
   ])
   assert.deepEqual(page.routes, ['/ext/supportchat/c/conversation-1'])
+})
+
+test('billing shows authorized payment choices and escapes unpaid invoices', async () => {
+  const {context} = await publicPage()
+  const html = vm.runInContext(
+    `
+    state.inbox = {tips:true, topup:false}
+    state.billing = {credit:12, pending:[{kind:'message',amount:3,invoice:'<bad>'}]}
+    renderBilling()
+  `,
+    context
+  )
+  assert.match(html, /Credit · 12 sats/)
+  assert.match(html, /data-action="tip"/)
+  assert.doesNotMatch(html, /data-action="credit"/)
+  assert.doesNotMatch(html, /<bad>/)
+  assert.match(html, /paymentHash/)
+})
+
+test('inbox with no payment options retains the free message view', async () => {
+  const {context} = await publicPage()
+  assert.equal(
+    vm.runInContext('state.inbox = {}; renderBilling()', context),
+    ''
+  )
+})
+
+test('prepaid debit confirms the quoted amount and reuses the same ID after a lost reply', async () => {
+  const page = await publicPage()
+  page.fields['message-box'] = {name: 'Charlie', body: 'One paid message'}
+  await vm.runInContext('loadConversation("conversation-1")', page.context)
+  vm.runInContext(
+    `
+    state.loading=''
+    state.billing.credit=10
+    state.inbox.rate=500
+    client.quote=async()=>({amount:8})
+    window.crypto={getRandomValues:b=>b.fill(171)}
+    const attempts=[]
+    client.postPublicMessage=async (id,payload)=>{
+      attempts.push(payload)
+      throw new Error('Uncertain response')
+    }
+  `,
+    page.context
+  )
+  await vm.runInContext('postMessage()', page.context)
+  assert.equal(vm.runInContext('attempts.length', page.context), 0)
+  assert.match(
+    vm.runInContext('renderConversation()', page.context),
+    /Confirm 8 sats from credit/
+  )
+  await vm.runInContext('postMessage()', page.context)
+  await vm.runInContext('postMessage()', page.context)
+  assert.equal(vm.runInContext('attempts.length', page.context), 2)
+  assert.equal(
+    vm.runInContext('attempts[0].requestId', page.context),
+    'ab'.repeat(16)
+  )
+  assert.equal(
+    vm.runInContext(
+      'attempts[0].requestId===attempts[1].requestId',
+      page.context
+    ),
+    true
+  )
+  assert.equal(vm.runInContext('attempts[0].maxDebit', page.context), 8)
+})
+
+test('guest reminders use verified replies and never reveal message contents', async () => {
+  const {context} = await publicPage()
+  await vm.runInContext('loadConversation("conversation-1")', context)
+  vm.runInContext(
+    `
+    document.hidden=true
+    const notices=[]
+    client.notify=async n=>notices.push(n)
+    client.getPublicConversation=async()=>({
+      inbox:state.inbox,conversation:state.conversation,
+      messages:[{id:'one',senderType:'agent',body:'private'}]
+    })
+    state.remind=true
+    let callback
+    setTimeout=fn=>{callback=fn;return 1}
+  `,
+    context
+  )
+  await vm.runInContext('refreshBilling()', context)
+  vm.runInContext('callback()', context)
+  assert.equal(
+    vm.runInContext('notices.join()', context),
+    'You have an unread support reply.'
+  )
+})
+
+test('billing preserves the visitor payment amount across live refreshes', async () => {
+  const {context} = await publicPage()
+  const html = vm.runInContext(
+    "state.amount='37';state.inbox={tips:true};renderBilling()",
+    context
+  )
+  assert.match(html, /value="37"/)
+})
+
+test('agent view hides replies on read-only tickets and clears the previous conversation on failure', async () => {
+  const source = await readFile(
+    new URL('../../static/agent.js', import.meta.url),
+    'utf8'
+  )
+  const elements = Object.fromEntries(
+    ['code', 'refresh', 'submit', 'reply', 'compose', 'status', 'thread'].map(
+      id => [
+        id,
+        {
+          value: '',
+          children: [],
+          addEventListener() {},
+          replaceChildren() {
+            this.children = []
+          },
+          append(el) {
+            this.children.push(el)
+          }
+        }
+      ]
+    )
+  )
+  const client = {
+    context: async () => ({}),
+    agentChat: async () => ({
+      canReply: false,
+      messages: [{body: '<script>', senderType: 'visitor'}]
+    })
+  }
+  const context = vm.createContext({
+    document: {getElementById: id => elements[id], createElement: () => ({})},
+    window: {createLNbitsSupportChatClient: () => client}
+  })
+  vm.runInContext(source, context)
+  elements.code.value = 'access.' + 'b'.repeat(64)
+  await elements.refresh.onclick()
+  assert.equal(elements.compose.hidden, true)
+  assert.equal(elements.thread.children[0].textContent, 'Visitor · <script>')
+  elements.code.value = 'wrong'
+  await elements.refresh.onclick()
+  assert.equal(elements.thread.children.length, 0)
+  assert.equal(elements.compose.hidden, true)
+})
+
+test('the bridge applies the parent theme and responsive panels fit narrow windows', async () => {
+  const sdk = await readFile(
+    new URL('../../static/lnbits-extension-sdk.js', import.meta.url),
+    'utf8'
+  )
+  const classes = new Map()
+  const document = {
+    body: {
+      classList: {toggle: (key, enabled) => classes.set(key, enabled)},
+      dataset: {}
+    }
+  }
+  const window = {}
+  vm.runInNewContext(
+    sdk.replace(
+      '  function createLNbitsSupportChatClient',
+      '  window.testTheme=theme; function createLNbitsSupportChatClient'
+    ),
+    {document, window}
+  )
+  for (const dark of [true, false]) {
+    window.testTheme({name: 'bitcoin', dark})
+    assert.equal(classes.get('body--dark'), dark)
+    assert.equal(classes.get('body--light'), !dark)
+  }
+  const css = await readFile(
+    new URL('../../static/app.css', import.meta.url),
+    'utf8'
+  )
+  assert.match(css, /\.body--light \.sc-panel/)
+  assert.match(css, /\.sc-panel canvas\s*\{\s*max-width: 100%/)
+  assert.match(
+    css,
+    /@media \(max-width: 599px\)[\s\S]*grid-template-columns: 1fr/
+  )
 })

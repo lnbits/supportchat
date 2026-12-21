@@ -1,0 +1,378 @@
+"""Component integration with LNbits, SQLite, FakeWallet and no web server."""
+
+import asyncio
+import hashlib
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[2]
+EXT = "supportchat"
+CORE = Path(os.environ["LNBITS_CORE_PATH"]).resolve()
+sys.path.insert(0, str(CORE))
+
+
+async def verify(data):
+    from loguru import logger
+
+    logger.disable("lnbits")
+    from lnbits.core.crud.extensions import (
+        create_installed_extension,
+        create_user_extension,
+    )
+    from lnbits.core.crud.users import create_account
+    from lnbits.core.crud.wallets import create_wallet
+    from lnbits.core.db import core_app_extra
+    from lnbits.core.helpers import migrate_databases
+    from lnbits.core.models.extensions import InstallableExtension, UserExtension
+    from lnbits.core.models.misc import DbVersion
+    from lnbits.core.services import payments
+    from lnbits.core.wasm_ext.storage.crud import (
+        migrate_wasm_extension_database,
+        storage_set_row,
+    )
+    from lnbits.core.wasm_ext.wasm.invoke import invoke_wasm_extension_export
+    from lnbits.core.wasm_ext.wasm.loader import load_wasm_extension
+    from lnbits.core.wasm_ext.wasm.scheduler import register_wasm_schedule_handlers
+    from lnbits.helpers import sha256s
+    from lnbits.settings import settings
+    from lnbits.wallets import FakeWallet, get_funding_source
+
+    assert not settings.lnbits_database_url and isinstance(
+        get_funding_source(), FakeWallet
+    )
+    assert Path(settings.lnbits_data_folder).resolve() == data
+    assert settings.wasm_extensions_dir.parent == data
+    await migrate_databases()
+    package = ROOT / "dist/supportchat.zip"
+    assert (
+        hashlib.sha256(package.read_bytes()).hexdigest()
+        == (package.parent / "SHA256SUMS").read_text().split()[0]
+    )
+    with ZipFile(package) as archive:
+        assert archive.testzip() is None
+        assert all(
+            p.startswith("supportchat/")
+            and ".." not in p
+            and not p.endswith((".py", ".pyc", ".pyd", ".pyo", ".so"))
+            for p in archive.namelist()
+        )
+        installed = InstallableExtension(
+            **json.loads(archive.read("supportchat/config.json")), active=True
+        )
+    installed.zip_path.write_bytes(package.read_bytes())
+    installed.validate_archive(installed.load_archive_config())
+    installed.extract_wasm_archive()
+    from lnbits.core.wasm_ext.wasm.component import warm_wasm_extension
+
+    ext = load_wasm_extension(EXT)
+    warm_wasm_extension(ext)
+    core_app_extra.wasm_extension_registry.register(ext)
+    register_wasm_schedule_handlers(ext)
+    await create_installed_extension(installed)
+    owner = await create_account()
+    other = await create_account()
+    wallet = await create_wallet(user_id=owner.id, wallet_name="Support")
+    payer = await create_wallet(user_id=other.id, wallet_name="Guest")
+    await payments.update_wallet_balance(payer, 100000)
+    grants = {
+        "wallet.pay_invoice_background": [
+            dict(
+                id="share",
+                wallet_id=wallet.id,
+                enabled=True,
+                max_amount=100,
+                destination_policy="external_allowed",
+            )
+        ]
+    }
+    await create_user_extension(
+        UserExtension(user=owner.id, extension=EXT, active=True, permissions=grants)
+    )
+    owner_id = sha256s(owner.id)
+
+    # Seed v2 data before applying the packaged migration.
+    payment_migration = ext.root_path / "storage/migrations/0003_chat_payments.json"
+    backup = payment_migration.rename(data / "upgrade.json")
+    await migrate_wasm_extension_database(installed)
+    await storage_set_row(
+        EXT,
+        "inboxes",
+        dict(
+            id="old",
+            name="Old",
+            is_active=True,
+            welcome_message="Hello",
+            created_at=1,
+            updated_at=1,
+        ),
+        owner_id,
+    )
+    await storage_set_row(
+        EXT,
+        "conversations",
+        dict(
+            id="existing",
+            inbox_id="old",
+            status="open",
+            subject="Existing",
+            visitor_name="Visitor",
+            visitor_email="",
+            created_at=1,
+            updated_at=1,
+            last_message_at=1,
+        ),
+        owner_id,
+    )
+    backup.rename(payment_migration)
+    await migrate_wasm_extension_database(installed, DbVersion(db=EXT, version=2))
+
+    async def call(name, *, denied=False, actor=owner, **payload):
+        visibility = next(e.visibility for e in ext.exports if e.name == name)
+        kwargs = (
+            {"user": actor}
+            if visibility == "authenticated"
+            else {"owner_id": owner_id, "context": "event"}
+        )
+        result = await invoke_wasm_extension_export(EXT, name, payload, **kwargs)
+        if "status" in result:
+            assert result["status"] == 200
+            return result["body"]
+        assert result["ok"] is not denied, (name, result.get("error"))
+        return result.get("data")
+
+    assert (await call("list-conversations", inboxId="old"))["total"] == 1
+    assert (await call("post-public-message", conversationId="existing", body="Hello"))[
+        "message"
+    ]["body"] == "Hello"
+    await call("list-conversations", inboxId="old", denied=True, actor=other)
+    net = await call("wallets")
+    assert any(w["value"] == wallet.id for w in net["wallets"])
+    await call("create-inbox", wallet=payer.id, rate=500, denied=True)
+    paid = await call(
+        "create-inbox",
+        wallet=wallet.id,
+        rate=1000,
+        split=50,
+        agent="agent@example.org",
+        reminder="email",
+        tips=True,
+        topup=True,
+        origin="https://chat.example.org",
+    )
+    inbox = paid["inbox"]["id"]
+    visitor = await call("start-conversation", inboxId=inbox, body="Help")
+    assert visitor["payment"]["amount"] == 4
+    thread = visitor["conversation"]["id"]
+    assert (await call("list-conversations", inboxId=inbox))["total"] == 0
+    await verify_billing(call, inbox, thread, visitor, payer, wallet, owner, owner_id)
+    print(
+        "PASS migration, isolation, free chat, billing, payouts, access and reminder checks"
+    )
+
+
+async def verify_billing(call, inbox, thread, visitor, payer, wallet, owner, owner_id):
+    from bolt11 import decode
+    from lnbits.core.crud.payments import get_standalone_payment
+    from lnbits.core.services import payments
+    from lnbits.core.wasm_ext.wasm.events import dispatch_wasm_invoice_paid
+
+    async def pay(invoice):
+        await payments.pay_invoice(wallet_id=payer.id, payment_request=invoice)
+        payment = await get_standalone_payment(
+            decode(invoice).payment_hash, incoming=True
+        )
+        assert (
+            payment
+            and payment.success
+            and payment.extension_context.owner_id == owner_id
+        )
+        return payment
+
+    async def view():
+        return await call("get-public-conversation", conversationId=thread)
+
+    msg = await pay(visitor["payment"]["invoice"])
+    await asyncio.gather(
+        dispatch_wasm_invoice_paid(msg), dispatch_wasm_invoice_paid(msg)
+    )
+    assert len((await view())["messages"]) == 1
+    assert (await call("list-conversations", inboxId=inbox))["total"] == 1
+    fund_id = (await view())["billing"]["fundUrl"].split("/")[-1]
+    meta = await call("fund", fundId=fund_id)
+    assert thread not in json.dumps(meta) and meta["tag"] == "payRequest"
+    quote = await call("callback", fundId=fund_id, amount="9000")
+    topup = await pay(quote["pr"])
+    recovery = await call(
+        "reconcile", conversationId=thread, paymentHash=topup.payment_hash
+    )
+    assert recovery["credited"] == 1
+    await dispatch_wasm_invoice_paid(topup)
+    assert (await view())["billing"]["credit"] == 9
+
+    from lnbits.core.crud.scheduler import get_scheduled_jobs_paginated
+    from lnbits.core.services import lnurl, notifications
+    from lnbits.core.wasm_ext.storage.crud import storage_get_row, storage_set_row
+    from lnbits.core.wasm_ext.wasm.scheduler import dispatch_wasm_schedule
+    import httpx
+
+    jobs = await get_scheduled_jobs_paginated("extension:supportchat", owner.id)
+    schedules = {j.handler: j for j in jobs.data}
+    assert set(schedules) == {"payouts", "remind"}
+    reminder = await storage_get_row(EXT, "reminders", thread, owner_id)
+    reminder["due"] = 0
+    await storage_set_row(EXT, "reminders", reminder, owner_id)
+    with patch.object(notifications, "send_user_notification") as notify:
+        await dispatch_wasm_schedule(schedules["remind"])
+        await dispatch_wasm_schedule(schedules["remind"])
+        assert notify.await_count == 1
+
+    # Only replace the LNURL transport. Payment and settlement use real host calls.
+    meta = '[["text/plain","Agent"]]'
+    sends = []
+
+    async def transport(url, *, params=None, **kwargs):
+        link = httpx.URL(url)
+        assert link.host == "example.org"
+        if link.path != "/pay":
+            return dict(
+                tag="payRequest",
+                callback="https://example.org/pay",
+                minSendable=1000,
+                maxSendable=1000000,
+                metadata=meta,
+            )
+        invoice = await payments.create_invoice(
+            wallet_id=payer.id,
+            amount=params["amount"] // 1000,
+            unhashed_description=meta.encode(),
+            memo="Agent",
+        )
+        return {"pr": invoice.bolt11, "routes": []}
+
+    real_pay = payments.pay_invoice
+
+    async def lost(**kwargs):
+        sent = await real_pay(**kwargs)
+        sends.append(sent)
+        raise TimeoutError("Lost transfer response")
+
+    async def history():
+        return (await call("list-messages", conversationId=thread))["splits"]
+
+    (reserved,) = await history()
+    assert reserved["state"] == "reserved" and not reserved["hash"]
+    with (
+        patch.object(lnurl, "_request_lnurl_json", transport),
+        patch.object(payments, "pay_invoice", lost),
+    ):
+        try:
+            await dispatch_wasm_schedule(schedules["payouts"])
+        except TimeoutError as error:
+            assert str(error.__cause__) == "Lost transfer response"
+        else:
+            raise AssertionError("Expected the interrupted payout to trap.")
+        await dispatch_wasm_schedule(schedules["payouts"])
+    assert len(sends) == 1 and sends[0].success and sends[0].amount == -2000
+    (split,) = await history()
+    assert split["state"] == "review" and split["hash"] == sends[0].payment_hash
+    assert (await call("recover-split", splitId=split["id"]))["paid"]
+    (settled,) = await history()
+    assert settled["state"] == "paid" and settled["hash"] == sends[0].payment_hash
+
+    # Replay an old queue page after the transfer was confirmed. A new
+    # Lightning invoice could have a different hash, so never request one.
+    from lnbits.core.wasm_ext.api import host
+
+    with (
+        patch.object(
+            host,
+            "storage_get_paginated_rows",
+            return_value={"data": [reserved], "total": 1},
+        ) as stale_page,
+        patch.object(lnurl, "_request_lnurl_json", wraps=transport) as requests,
+        patch.object(payments, "pay_invoice", wraps=real_pay) as payouts,
+    ):
+        await dispatch_wasm_schedule(schedules["payouts"])
+        stale_page.assert_awaited_once()
+        requests.assert_not_awaited()
+        payouts.assert_not_awaited()
+    assert await history() == [settled]
+
+    await asyncio.sleep(1.05)
+    args = dict(conversationId=thread, body="Next", requestId="a" * 32, maxDebit=4)
+    await call("post-public-message", denied=True, **dict(args, maxDebit=3))
+    assert (await view())["billing"]["credit"] == 9
+    first, second = await asyncio.gather(
+        *(call("post-public-message", **args) for _ in range(2))
+    )
+    assert first["message"] == second["message"]
+    await call("post-public-message", denied=True, **dict(args, body="Changed"))
+    assert (await view())["billing"]["credit"] == 5
+    with patch.object(lnurl, "_request_lnurl_json", transport):
+        await dispatch_wasm_schedule(schedules["payouts"])
+    rows = await history()
+    assert len(rows) == 2 and all(r["state"] == "paid" for r in rows)
+
+    tip = await call("charge", conversationId=thread, kind="tip", amount=6)
+    paid = await pay(tip["payment"]["invoice"])
+    await dispatch_wasm_invoice_paid(paid)
+    await dispatch_wasm_invoice_paid(paid)
+    assert len((await view())["messages"]) == 3 and len(await history()) == 2
+    assert (await view())["billing"]["credit"] == 5
+
+    await call("add-internal-note", conversationId=thread, body="owner only")
+
+    async def grant(permission):
+        result = await call("agent-grant", conversationId=thread, permission=permission)
+        if permission == "revoke":
+            return
+        access, secret = result["code"].split(".")
+        return dict(accessId=access, secret=secret)
+
+    read = await grant("read")
+    projection = await call("agent-chat", **read)
+    assert not projection["canReply"] and len(projection["messages"]) == 3
+    for private in (thread, read["secret"], fund_id, "owner only", wallet.id):
+        assert private not in json.dumps(projection)
+    await call("agent-chat", denied=True, **dict(read, secret="0" * 64))
+    await call("agent-chat", denied=True, body="Forbidden", **read)
+    reply = await grant("reply")
+    await call("agent-chat", denied=True, **read)
+    await call("agent-chat", **reply, conversationId="existing", body="Welcome!")
+    assert any(
+        m["body"] == "Welcome!" and m["senderType"] == "agent"
+        for m in (await view())["messages"]
+    )
+    await grant("revoke")
+    await call("agent-chat", denied=True, **reply)
+
+    from lnbits.core.wasm_ext.api import utils
+
+    with patch.object(
+        utils, "get_fiat_rate_and_price_satoshis", return_value=(123.0, 100000000 / 123)
+    ):
+        await call("update-inbox", inboxId=inbox, currency="USD", rate=10)
+        assert (await call("quote", conversationId=thread, body="😀ABC"))["amount"] == 5
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        data = Path(tmp).resolve()
+        os.chdir(data)
+        os.environ.update(
+            LNBITS_DATA_FOLDER=str(data),
+            LNBITS_EXTENSIONS_PATH=str(data),
+            LNBITS_WASM_EXTENSIONS_PATH=str(data / "wasm_extensions"),
+            LNBITS_DATABASE_URL="",
+            LNBITS_BACKEND_WALLET_CLASS="FakeWallet",
+            LNBITS_EXTENSIONS_DEFAULT_INSTALL="[]",
+            LNBITS_ENABLE_LOG_TO_FILE="false",
+            LNBITS_EXTENSIONS_MANIFESTS="[]",
+            LNBITS_WASM_EXTENSIONS_MANIFESTS="[]",
+        )
+        asyncio.run(verify(data))
