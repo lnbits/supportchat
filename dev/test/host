@@ -264,8 +264,11 @@ async def verify_billing(call, inbox, thread, visitor, payer, wallet, owner, own
     async def history():
         return (await call("list-messages", conversationId=thread))["splits"]
 
-    with patch.object(lnurl, "_request_lnurl_json", transport), patch.object(
-        payments, "pay_invoice", lost
+    (reserved,) = await history()
+    assert reserved["state"] == "reserved" and not reserved["hash"]
+    with (
+        patch.object(lnurl, "_request_lnurl_json", transport),
+        patch.object(payments, "pay_invoice", lost),
     ):
         try:
             await dispatch_wasm_schedule(schedules["payouts"])
@@ -278,7 +281,27 @@ async def verify_billing(call, inbox, thread, visitor, payer, wallet, owner, own
     (split,) = await history()
     assert split["state"] == "review" and split["hash"] == sends[0].payment_hash
     assert (await call("recover-split", splitId=split["id"]))["paid"]
-    assert (await history())[0]["state"] == "paid"
+    (settled,) = await history()
+    assert settled["state"] == "paid" and settled["hash"] == sends[0].payment_hash
+
+    # Replay an old queue page after the transfer was confirmed. A new
+    # Lightning invoice could have a different hash, so never request one.
+    from lnbits.core.wasm_ext.api import host
+
+    with (
+        patch.object(
+            host,
+            "storage_get_paginated_rows",
+            return_value={"data": [reserved], "total": 1},
+        ) as stale_page,
+        patch.object(lnurl, "_request_lnurl_json", wraps=transport) as requests,
+        patch.object(payments, "pay_invoice", wraps=real_pay) as payouts,
+    ):
+        await dispatch_wasm_schedule(schedules["payouts"])
+        stale_page.assert_awaited_once()
+        requests.assert_not_awaited()
+        payouts.assert_not_awaited()
+    assert await history() == [settled]
 
     await asyncio.sleep(1.05)
     args = dict(conversationId=thread, body="Next", requestId="a" * 32, maxDebit=4)

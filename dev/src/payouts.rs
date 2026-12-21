@@ -66,9 +66,22 @@ fn matches_payment(split: &Value, p: &wit::WalletPaymentSummary) -> bool {
 fn payout(mut split: Value) -> Result<(), String> {
     let sats = i(&split["amount"]) as u64;
     let wallet_id = s(&split["wallet"]).to_owned();
-    // Do not repeatedly hit a broken address or a revoked grant.
-    split["state"] = "review".into();
-    host::set("splits", &split)?;
+    // A stale queue page must never clear a prior dispatch hash or turn a
+    // paid transfer back into a new quote. Claim before contacting the agent.
+    let reserved = host::transaction(|tx| {
+        if split["state"] != "reserved"
+            || split["hash"] != ""
+            || host::get_in("splits", s(&split["id"]), Some(tx.into()))? != split
+        {
+            return Ok(false);
+        }
+        split["state"] = "review".into();
+        host::set_in("splits", &split, Some(tx.into()))?;
+        Ok(true)
+    })?;
+    if !reserved {
+        return Ok(());
+    }
     let quote = wit::pay_lnurl(&wit::LnurlRequest {
         wallet_id: wallet_id.clone(),
         lnurl: s(&split["agent"]).into(),
