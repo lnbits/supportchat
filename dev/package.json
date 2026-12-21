@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
-    "check": "cargo fmt --check && cargo check --locked --target wasm32-wasip2 && node --check ../static/lnbits-extension-sdk.js && node --check ../static/public.js && node --test test/*.test.js"
+    "check": "cargo fmt --check && cargo test --locked && node --check ../static/admin.js && cargo check --locked --target wasm32-wasip2 && node --check ../static/lnbits-extension-sdk.js && node --check ../static/public.js && node --test test/*.test.js"
   }
 }

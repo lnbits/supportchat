@@ -45,6 +45,20 @@
         })
       },
 
+      wallets() {
+        return request(`${baseUrl}/wallets`)
+      },
+
+      charge(id, kind, amount) {
+        return request(`${baseUrl}/public/conversations/${encodeURIComponent(id)}/charge`,
+          {method: 'POST', body: {kind, amount}})
+      },
+
+      reconcile(id, paymentHash) {
+        return request(`${baseUrl}/public/conversations/${encodeURIComponent(id)}/settle`,
+          {method: 'POST', body: paymentHash ? {paymentHash} : {}})
+      },
+
       createInbox(payload) {
         return request(`${baseUrl}/inboxes`, {
           method: 'POST',

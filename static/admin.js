@@ -3,6 +3,8 @@ const client = window.createLNbitsSupportChatClient({
 })
 
 const state = {
+  wallets: [],
+  splits: [],
   cannedReplies: [],
   cannedReplyForm: {title: '', body: ''},
   conversations: [],
@@ -28,6 +30,9 @@ init()
 
 async function init() {
   render()
+  await withError(async () => {
+    state.wallets = (await client.wallets()).wallets
+  }, 'Could not load receiving wallets.')
   await fetchInboxes()
 }
 
@@ -71,6 +76,14 @@ async function fetchInboxes() {
 async function saveInbox() {
   const container = byId('inbox-form')
   const payload = {
+    origin: new URL(window.location.href).origin,
+    wallet: fieldValue(container, 'wallet'),
+    rate: Number(fieldValue(container, 'rate')),
+    tips: !!container.querySelector('[name="tips"]')?.checked,
+    topup: !!container.querySelector('[name="topup"]')?.checked,
+    agent: fieldValue(container, 'agent'),
+    split: Number(fieldValue(container, 'split')),
+    reminder: fieldValue(container, 'reminder'),
     name: fieldValue(container, 'name'),
     welcomeMessage: fieldValue(container, 'welcomeMessage'),
     isActive: Boolean(container?.querySelector('[name="isActive"]')?.checked),
@@ -160,6 +173,7 @@ async function selectConversation(conversationId) {
     state.conversations.find(item => item.id === conversationId) || null
   if (!conversation) return
   state.selectedConversation = conversation
+  state.splits = []
   state.internalNoteDraft = ''
   state.replyDraft = ''
   render()
@@ -183,6 +197,7 @@ async function fetchMessages() {
       rowsPerPage: 200
     })
     state.messages = response.messages || []
+    state.splits = response.splits || []
   }, 'Could not load messages.')
   state.loading = ''
   render()
@@ -249,6 +264,7 @@ async function saveConversationDetails() {
   await updateSelectedConversation({
     status: fieldValue(container, 'status'),
     priority: fieldValue(container, 'priority'),
+    agentAddress: fieldValue(container, 'agentAddress'),
     tags: fieldValue(container, 'tags')
   })
 }
@@ -331,7 +347,7 @@ async function subscribeConversation(conversationId) {
       if (event.event !== 'websocket.message') return
       const data = event.data || {}
       if (data.message) addMessage(data.message)
-      if (data.conversation) state.selectedConversation = data.conversation
+      if (data.conversation) state.selectedConversation = {...state.selectedConversation, ...data.conversation}
       fetchConversations()
       render()
       scrollThreadToBottom()
@@ -350,6 +366,7 @@ function editInbox(inboxId) {
   const inbox = state.inboxes.find(item => item.id === inboxId)
   if (!inbox) return
   state.form = {
+    ...inbox,
     id: inbox.id,
     name: inbox.name,
     welcomeMessage: inbox.welcomeMessage,
@@ -496,6 +513,33 @@ function renderInboxForm() {
           )}" />
         </label>
       </div>
+      <details>
+        <summary>Billing and reminders</summary>
+        <div class="q-gutter-sm q-mt-sm">
+          <label class="block">Receiving wallet
+            <select class="sc-input" name="wallet">
+              <option value="">Free chat</option>
+              ${state.wallets.map(w=>`<option value="${attr(w.value)}" ${w.value===state.form.wallet?'selected':''}>${escapeHtml(w.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="block">Millisats per character (0 for free)
+            <input class="sc-input" name="rate" type="number" min="0" max="500000" value="${attr(state.form.rate||0)}">
+          </label>
+          <label class="block"><input type="checkbox" name="topup" ${state.form.topup?'checked':''}> Allow prepaid LNURL credit</label>
+          <label class="block"><input type="checkbox" name="tips" ${state.form.tips?'checked':''}> Accept tips</label>
+          <label class="block">Default agent Lightning address
+            <input class="sc-input" name="agent" placeholder="agent@example.com" value="${attr(state.form.agent||'')}">
+          </label>
+          <label class="block">Agent share of message fees (%)
+            <input class="sc-input" name="split" type="number" min="0" max="100" value="${attr(state.form.split||0)}">
+          </label>
+          <p>Agent payments require a background spending grant. Shares round down to whole sats. The owner pays routing fees. Outstanding invoices keep their original destination.</p>
+          <label class="block">Unread reminder via account settings
+            <select class="sc-input" name="reminder">${selectOptions(['','email','telegram','nostr'],state.form.reminder,'Disabled')}</select>
+          </label>
+          <p>After 15 minutes, then hourly until read. Configure the channel in LNbits.</p>
+        </div>
+      </details>
       <button class="q-btn bg-primary text-white full-width" type="button" data-action="save-inbox" ${
         ['inboxes', 'saving'].includes(state.loading) ? 'disabled' : ''
       }>${state.form.id ? 'Save inbox' : 'Create inbox'}</button>
@@ -691,7 +735,13 @@ function renderConversationThread() {
         }
       </div>
 
+      ${state.splits.length ? `<details class="q-mb-sm"><summary>Recent agent payments</summary>
+      ${state.splits.map(p => `<p class="sc-url">${escapeHtml(p.agent)} · ${Number(p.amount)} sats · ${escapeHtml(p.state)}<br>${escapeHtml(p.hash || p.id)}</p>`).join('')}
+      <p>Verify reserved or review entries against wallet history before taking action.</p></details>` : ''}
       <div id="conversation-details" class="sc-details-grid q-mb-md">
+        <label class="sc-details-tags">Assigned agent Lightning address
+          <input class="sc-input" name="agentAddress" placeholder="Use inbox default" value="${attr(state.selectedConversation.agentAddress||'')}">
+        </label>
         <label>
           <span class="text-caption sc-muted">Status</span>
           <select class="sc-input" name="status" data-testid="conversation-status">

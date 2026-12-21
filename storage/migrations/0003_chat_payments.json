@@ -1,0 +1,247 @@
+{
+  "version": 3,
+  "operations": [
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "wallet",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "rate",
+      "type": "integer",
+      "default": 0
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "tips",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "topup",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "origin",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "split",
+      "type": "integer",
+      "default": 0
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "agent",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "reminder",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "op": "add_field",
+      "table": "conversations",
+      "field": "visible",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "op": "create_table",
+      "table": "funding",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "balances",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "credit",
+          "type": "integer"
+        },
+        {
+          "name": "fund_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "charges",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "type": "integer"
+        },
+        {
+          "name": "body",
+          "type": "string"
+        },
+        {
+          "name": "sender",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "type": "string"
+        },
+        {
+          "name": "invoice",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "type": "string"
+        },
+        {
+          "name": "share",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "reminders",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "inbox_id",
+          "type": "string"
+        },
+        {
+          "name": "due",
+          "type": "integer"
+        },
+        {
+          "name": "sent_at",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "splits",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "type": "integer"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "charges",
+      "name": "charges_by_conversation_id",
+      "field": "conversation_id"
+    },
+    {
+      "op": "create_index",
+      "table": "splits",
+      "name": "splits_by_conversation_id",
+      "field": "conversation_id"
+    },
+    {
+      "op": "create_index",
+      "table": "reminders",
+      "name": "reminders_by_due",
+      "field": "due"
+    },
+    {
+      "op": "add_field",
+      "table": "conversations",
+      "field": "assigned_agent",
+      "type": "string",
+      "default": ""
+    }
+  ]
+}

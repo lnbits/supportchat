@@ -3,6 +3,8 @@ const client = window.createLNbitsSupportChatClient({
 })
 
 const state = {
+  billing: {},
+  draft: '',
   context: null,
   conversation: null,
   error: '',
@@ -67,6 +69,7 @@ async function loadConversation(conversationId) {
   })
   state.inbox = response.inbox
   state.conversation = response.conversation
+  state.billing = response.billing || {}
   state.messages = response.messages || []
   state.visitor.name = await restoreVisitorName(conversationId)
   await rememberConversation(state.inbox.id, conversationId)
@@ -121,7 +124,13 @@ async function postMessage() {
       name,
       body
     })
-    addMessage(response.message)
+    state.draft = ''
+    if (response.payment) {
+      state.billing.pending = [response.payment, ...(state.billing.pending || [])]
+    } else {
+      addMessage(response.message)
+      if (state.inbox.rate) await refreshBilling()
+    }
   }, 'Could not send message.')
   state.loading = ''
   render()
@@ -143,6 +152,10 @@ async function subscribeConversation(conversationId) {
     event => {
       if (event.event !== 'websocket.message') return
       const data = event.data || {}
+      if (data.type === 'credit.changed' || (state.inbox?.rate || state.inbox?.tips)) {
+        refreshBilling().catch(() => {})
+        return
+      }
       if (data.conversation) state.conversation = data.conversation
       if (data.message) addMessage(data.message)
       render()
@@ -166,6 +179,61 @@ async function withError(fn, fallback) {
     state.error = error instanceof Error ? error.message : fallback
     client.notifyError(state.error).catch(() => {})
   }
+}
+
+async function refreshBilling() {
+  const id = state.conversation.id
+  const result = await client.getPublicConversation(id, {rowsPerPage:200})
+  if (state.conversation?.id !== id) return
+  state.billing = result.billing || {}
+  state.messages = result.messages || []
+  state.conversation = result.conversation
+  state.inbox = result.inbox
+  render()
+}
+
+async function billingAction(kind) {
+  if (state.loading) return
+  const id = state.conversation.id
+  const amount = Number(fieldValue(document.getElementById('billing-box'), 'amount'))
+  state.loading = 'sending'
+  await withError(async () => {
+    if (kind === 'settle') {
+      const hash = fieldValue(document.getElementById('billing-box'), 'paymentHash').trim()
+      const result = await client.reconcile(id, hash)
+      await client.notify(result.credited ? 'Payment confirmed' : 'No newly settled payments')
+    }
+    else await client.charge(id, kind, amount)
+    await refreshBilling()
+  }, 'Payment request failed.')
+  state.loading = ''
+  render()
+}
+
+function renderBilling() {
+  const {pending=[], credit=0, fundUrl=''} = state.billing
+  if (!(state.inbox.rate || state.inbox.tips || credit || pending.length)) return ''
+  return `<section class="q-gutter-sm" id="billing-box">
+    <strong>Credit · ${Number(credit)} sats</strong>
+    ${state.inbox.tips || state.inbox.topup ? `<label class="block">Amount (sats)
+      <input type="number" name="amount" class="sc-input" min="1" max="1000000" value="100"></label>` : ''}
+    ${state.inbox.tips ? '<button class="q-btn" data-action="tip">Tip</button>' : ''}
+    ${state.inbox.topup ? '<button class="q-btn" data-action="credit">Add credit</button>' : ''}
+    <details><summary>Recover an older payment</summary>
+      <input class="sc-input" name="paymentHash" maxlength="64" placeholder="Payment hash from your wallet">
+    </details>
+    <button class="q-btn" data-action="settle">Check payments</button>
+    ${fundUrl ? paymentCode('Reusable credit LNURL',encodeLnurl(fundUrl),false) : ''}
+    ${pending.map((bill,i)=>paymentCode(`${bill.kind} · ${bill.amount} sats`, bill.invoice,i===0)).join('')}
+  </section>`
+}
+
+function paymentCode(label, value, open) {
+  return `<details ${open?'open':''}><summary>${escapeHtml(label)}</summary>
+    <div data-qr="${attr(value.toUpperCase())}"></div>
+    <textarea class="sc-input" readonly aria-label="Lightning payment">${escapeHtml(value)}</textarea>
+    <small>Scan or copy into a Lightning wallet. Check payments after paying.</small>
+  </details>`
 }
 
 function render() {
@@ -217,6 +285,7 @@ function render() {
             : ''
         }
         ${state.loading === 'initial' ? '<div class="sc-empty q-pa-md text-center">Loading...</div>' : ''}
+        ${state.inbox?.rate ? `<p>Visitor messages cost ${state.inbox.rate/1000} sats per character, rounded up to whole sats. Delivery requires payment or sufficient credit.</p>` : ''}
         ${state.mode === 'start' && state.inbox ? renderStartForm() : ''}
         ${
           state.mode === 'conversation' && state.conversation
@@ -227,6 +296,17 @@ function render() {
     </main>
   `
   bindEvents()
+  if (window.Vue && window.QrcodeVue) {
+    root.querySelectorAll('[data-qr]').forEach(node => {
+      const draw = () => {
+        if (node.childNodes.length || !node.closest('details').open) return
+        window.Vue.createApp({render:()=>window.Vue.h(window.QrcodeVue.QrcodeCanvas,
+          {value:node.dataset.qr,size:216,margin:4,level:'M'})}).mount(node)
+      }
+      node.closest('details').addEventListener('toggle',draw)
+      draw()
+    })
+  }
 }
 
 function renderStartForm() {
@@ -267,6 +347,7 @@ function renderConversation() {
       <div id="thread" class="sc-thread q-pr-xs">
         ${renderMessages()}
       </div>
+      ${renderBilling()}
       <div id="message-box" class="q-gutter-sm">
         <label class="block">
           <span class="text-caption sc-muted">Name</span>
@@ -276,7 +357,7 @@ function renderConversation() {
         </label>
         <textarea class="sc-input" name="body" maxlength="2000" placeholder="Message" ${
           state.conversation.status === 'resolved' ? 'disabled' : ''
-        }></textarea>
+        }>${escapeHtml(state.draft)}</textarea>
         <button class="q-btn bg-primary text-white" type="button" data-action="send-message" ${
           state.loading === 'sending' || state.conversation.status === 'resolved'
             ? 'disabled'
@@ -317,9 +398,13 @@ function bindEvents() {
     element.addEventListener('click', event => {
       const action = event.currentTarget.dataset.action
       if (action === 'start-conversation') startConversation()
+      if (['tip','settle','credit'].includes(action)) billingAction(action)
       if (action === 'send-message') postMessage()
       if (action === 'start-another-conversation') startAnotherConversation()
     })
+  })
+  root.querySelector('#message-box [name="body"]')?.addEventListener('input',event => {
+    state.draft = event.currentTarget.value
   })
   root
     .querySelector('#message-box [name="name"]')
@@ -416,4 +501,48 @@ function escapeHtml(value) {
 
 function attr(value) {
   return escapeHtml(value).replace(/`/g, '&#96;')
+}
+
+// Adapted from LNbits Trackshop (MIT).
+// BIP-173 with the LNURL human-readable prefix and no address-length restriction.
+function encodeLnurl(url) {
+  const values = []
+  let acc = 0,
+    bits = 0
+  for (const byte of new TextEncoder().encode(url)) {
+    acc = (acc << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      bits -= 5
+      values.push((acc >>> bits) & 31)
+    }
+  }
+  if (bits) values.push((acc << (5 - bits)) & 31)
+  const hrp = [...'lnurl'].map(c => c.charCodeAt(0))
+  const generators = [
+    0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3
+  ]
+  let check = 1
+  for (const v of [
+    ...hrp.map(n => n >>> 5),
+    0,
+    ...hrp.map(n => n & 31),
+    ...values,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]) {
+    const top = check >>> 25
+    check = ((check & 0x1ffffff) << 5) ^ v
+    for (let i = 0; i < 5; i++) if ((top >>> i) & 1) check ^= generators[i]
+  }
+  check ^= 1
+  for (let i = 5; i >= 0; i--) values.push((check >>> (5 * i)) & 31)
+  return (
+    'LNURL1' +
+    values.map(n => 'QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L'[n]).join('')
+  )
 }

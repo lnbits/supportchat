@@ -1,4 +1,5 @@
-use crate::{host, input::*, views as v, Reply};
+pub use crate::billing::{charge, reconcile, record_payment, remind, wallets};
+use crate::{billing, host, input::*, views as v, Reply};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 const INBOX: &str = "inboxes";
@@ -22,7 +23,9 @@ pub fn list_inboxes(r: &Value) -> Reply {
     let mut opts = options(r, 100, &["name", "welcome_message"], sort);
     opts["descending"] = json!(r["descending"] == true || r["descending"] == "true");
     let p = host::page(INBOX, opts)?;
-    Ok(json!({"inboxes":p.rows.iter().map(v::inbox).collect::<Vec<_>>(),"total":p.total}))
+    Ok(
+        json!({"inboxes":p.rows.iter().map(billing::private_inbox).collect::<Vec<_>>(),"total":p.total}),
+    )
 }
 pub fn delete_inbox(r: &Value) -> Reply {
     let row = lookup(r, INBOX, false)?;
@@ -36,7 +39,7 @@ pub fn delete_inbox(r: &Value) -> Reply {
 }
 pub fn list_conversations(r: &Value) -> Reply {
     let inbox = lookup(r, INBOX, false)?;
-    let mut filters = json!({"inbox_id":inbox["id"]});
+    let mut filters = json!({"inbox_id":inbox["id"],"visible":true});
     for (key, values) in [("status", &v::STATUSES), ("priority", &v::PRIORITIES)] {
         let value = clean(&r[key], 20);
         if values.contains(&value.as_str()) {
@@ -88,11 +91,15 @@ pub fn list_conversations(r: &Value) -> Reply {
     });
     let (limit, offset) = pagination(r, 100);
     Ok(
-        json!({"inbox":v::inbox(&inbox),"conversations":rows.into_iter().skip(offset as usize).take(limit as usize).collect::<Vec<_>>(),"total":p.total}),
+        json!({"inbox":billing::private_inbox(&inbox),"conversations":rows.into_iter().skip(offset as usize).take(limit as usize).collect::<Vec<_>>(),"total":p.total}),
     )
 }
 pub fn list_messages(r: &Value) -> Reply {
     let c = lookup(r, CONV, false)?;
+    let payouts = host::page(
+        "splits",
+        json!({"filters":{"conversation_id":c["id"]},"sortBy":"created_at","descending":true,"limit":20}),
+    )?;
     let mut opts = options(r, 200, &["sender_name", "body"], "created_at");
     opts["filters"] = json!({"conversation_id":c["id"]});
     let messages = host::page(MSG, opts.clone())?;
@@ -105,7 +112,7 @@ pub fn list_messages(r: &Value) -> Reply {
         .collect();
     rows.sort_by_key(|m| i(&m["createdAt"]));
     Ok(
-        json!({"conversation":v::private_conversation(&c,&[]),"messages":rows,"total":messages.total+notes.total}),
+        json!({"conversation":v::private_conversation(&c,&[]),"splits":payouts.rows,"messages":rows,"total":messages.total+notes.total}),
     )
 }
 pub fn reply_conversation(r: &Value) -> Reply {
@@ -124,6 +131,9 @@ pub fn reply_conversation(r: &Value) -> Reply {
 }
 pub fn update_conversation(r: &Value) -> Reply {
     let mut c = lookup(r, CONV, false)?;
+    if let Some(agent) = r.get("agentAddress") {
+        c["assigned_agent"] = billing::address(agent)?.into();
+    }
     c["status"] = v::choice(
         r.get("status").unwrap_or(&c["status"]),
         &v::STATUSES,
@@ -212,30 +222,29 @@ pub fn start_conversation(r: &Value) -> Reply {
     }
     let now = host::now();
     let body = body(r)?;
-    let subject = v::text(&r["subject"], 120, &clean(&json!(body), 80));
-    let id = host::append_public(
-        CONV,
-        s(&inbox["id"]),
-        &json!({"visitor_name":v::text(&r["name"],80,"Guest"),"visitor_email":clean(&r["email"],160),"subject":subject,"status":"open","priority":"normal","tags":[],"agent_last_read_at":0,"snoozed_until":0,"created_at":now,"updated_at":now,"last_message_at":now}),
-    );
-    let c = load(CONV, &id, true)?;
-    let m = append(&c, &body, string_or(&c["visitor_name"], "Guest"), now);
-    publish(&c, "message.created", Some(&m));
-    Ok(
-        json!({"inbox":v::inbox(&inbox),"conversation":v::conversation(&c),"messages":[v::message(&m,false)]}),
-    )
+    if host::page(CONV, json!({"filters":{"inbox_id":inbox["id"]},"limit":1}))?.total >= 10000 {
+        return Err("Conversation limit reached.".into());
+    }
+    let paid = i(&inbox["rate"]) > 0;
+    let subject = if paid {
+        "Paid support".to_string()
+    } else {
+        v::text(&r["subject"], 120, &clean(&json!(body), 80))
+    };
+    let c = json!({"id":host::id("chat"),"inbox_id":inbox["id"],"visible":!paid,"assigned_agent":"","visitor_name":v::text(&r["name"],80,"Guest"),"visitor_email":clean(&r["email"],160),"subject":subject,"status":"open","priority":"normal","tags":[],"agent_last_read_at":0,"snoozed_until":0,"created_at":now,"updated_at":now,"last_message_at":now});
+    host::set(CONV, &c)?;
+    billing::visitor(&inbox, &c, &body, s(&c["visitor_name"]))
 }
 pub fn get_public_conversation(r: &Value) -> Reply {
     let c = lookup(r, CONV, true)?;
     let inbox = load(INBOX, s(&c["inbox_id"]), true)?;
     let (limit, offset) = pagination(r, 200);
-    let p = host::public_page(
+    let p = host::page(
         MSG,
-        s(&c["id"]),
-        json!({"sortBy":"created_at","limit":limit,"offset":offset}),
+        json!({"filters":{"conversation_id":c["id"]},"sortBy":"created_at","limit":limit,"offset":offset}),
     )?;
     Ok(
-        json!({"inbox":v::inbox(&inbox),"conversation":v::conversation(&c),"messages":p.rows.iter().map(|m|v::message(m,false)).collect::<Vec<_>>(),"total":p.total}),
+        json!({"inbox":v::inbox(&inbox),"conversation":v::conversation(&c),"billing":billing::snapshot(&inbox,&c)?,"messages":p.rows.iter().map(|m|v::message(m,false)).collect::<Vec<_>>(),"total":p.total}),
     )
 }
 pub fn post_public_message(r: &Value) -> Reply {
@@ -244,25 +253,26 @@ pub fn post_public_message(r: &Value) -> Reply {
         return Err("This conversation has been resolved.".into());
     }
     let now = host::now();
-    let p = host::public_page(
+    let p = host::page(
         MSG,
-        s(&c["id"]),
-        json!({"sortBy":"created_at","descending":true,"limit":1}),
+        json!({"filters":{"conversation_id":c["id"]},"sortBy":"created_at","descending":true,"limit":1}),
     )?;
+    if p.total >= 1000 {
+        return Err("Message limit reached.".into());
+    }
     if p.rows
         .first()
         .is_some_and(|m| now <= i(&m["created_at"]).max(0) as u64)
     {
         return Err("Please wait before sending another message.".into());
     }
-    let m = append(
+    let inbox = load(INBOX, s(&c["inbox_id"]), true)?;
+    billing::visitor(
+        &inbox,
         &c,
         &body(r)?,
         &v::text(&r["name"], 80, string_or(&c["visitor_name"], "Guest")),
-        now,
-    );
-    publish(&c, "message.created", Some(&m));
-    Ok(json!({"conversation":v::conversation(&c),"message":v::message(&m,false)}))
+    )
 }
 fn save_inbox(r: &Value, new: bool) -> Reply {
     let now = host::now();
@@ -285,13 +295,17 @@ fn save_inbox(r: &Value, new: bool) -> Reply {
         "office_hours_enabled":r.get("officeHoursEnabled").unwrap_or(&row["office_hours_enabled"])==true,
         "office_hours_start":v::hour(&r["officeHoursStart"],v::hour(&row["office_hours_start"],9)),
         "office_hours_end":v::hour(&r["officeHoursEnd"],v::hour(&row["office_hours_end"],17)),"updated_at":now});
+    if new && !host::get(INBOX, s(&row["id"]))?.is_null() {
+        return Err("Inbox already exists.".into());
+    }
+    billing::configure(&mut row, r)?;
     merge(&mut row, fields);
     host::set(INBOX, &row)?;
     host::log(
         &format!("supportchat: saved inbox {}", s(&row["id"])),
         "info",
     );
-    Ok(json!({"inbox":v::inbox(&row)}))
+    Ok(json!({"inbox":billing::private_inbox(&row)}))
 }
 fn lookup(r: &Value, table: &str, public: bool) -> Reply {
     let key = if table == INBOX {
@@ -302,11 +316,8 @@ fn lookup(r: &Value, table: &str, public: bool) -> Reply {
     load(table, &required(&r[key], key, 128)?, public)
 }
 fn load(table: &str, id: &str, public: bool) -> Reply {
-    let row = if public {
-        host::get_public(table, id)?
-    } else {
-        host::get(table, id)?
-    };
+    let _ = public;
+    let row = host::get(table, id)?;
     if row.is_null() {
         Err(if table == INBOX {
             "Support inbox not found."
@@ -318,20 +329,16 @@ fn load(table: &str, id: &str, public: bool) -> Reply {
         Ok(row)
     }
 }
-fn append(c: &Value, body: &str, name: &str, now: u64) -> Value {
-    let mut row = json!({"inbox_id":c["inbox_id"],"sender_type":"visitor","sender_name":name,"body":body,"created_at":now});
-    let id = host::append_public(MSG, s(&c["id"]), &row);
-    row["id"] = id.into();
-    row["conversation_id"] = c["id"].clone();
-    row
-}
-fn publish(c: &Value, event: &str, msg: Option<&Value>) {
+pub(crate) fn publish(c: &Value, event: &str, msg: Option<&Value>) {
     let mut payload = json!({"type":event,"conversation":v::conversation(c)});
     if let Some(m) = msg {
         payload["message"] = v::message(m, false);
     }
     host::publish(&format!("conversation:{}", s(&c["id"])), payload.clone());
-    host::publish(&format!("inbox:{}", s(&c["inbox_id"])), payload);
+    host::publish(
+        &format!("inbox:{}", s(&c["inbox_id"])),
+        json!({"type":"refresh"}),
+    );
 }
 fn clean_id(v: &Value) -> String {
     let id = clean(v, 128);

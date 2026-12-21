@@ -1,4 +1,5 @@
 mod api;
+mod billing;
 mod host;
 mod input;
 mod views;
@@ -31,6 +32,8 @@ fn run(input: &str, handler: fn(&Value) -> Reply) -> String {
 macro_rules! routes {
     ($($name:ident),+ $(,)?) => {
         impl Guest for Extension {
+            fn fund(input:String)->String { billing::lnurl(&input,false) }
+            fn callback(input:String)->String { billing::lnurl(&input,true) }
             $(fn $name(input:String) -> String { run(&input, api::$name) })+
         }
     };
@@ -53,6 +56,11 @@ routes!(
     get_public_inbox,
     start_conversation,
     get_public_conversation,
-    post_public_message
+    post_public_message,
+    wallets,
+    charge,
+    reconcile,
+    record_payment,
+    remind
 );
 export!(Extension);

@@ -185,3 +185,22 @@ test('the conversation creator keeps their name after the route change', async (
   ])
   assert.deepEqual(page.routes, ['/ext/supportchat/c/conversation-1'])
 })
+
+test('billing shows authorized payment choices and escapes unpaid invoices', async () => {
+  const {context} = await publicPage()
+  const html = vm.runInContext(`
+    state.inbox = {tips:true, topup:false}
+    state.billing = {credit:12, pending:[{kind:'message',amount:3,invoice:'<bad>'}]}
+    renderBilling()
+  `, context)
+  assert.match(html, /Credit · 12 sats/)
+  assert.match(html, /data-action="tip"/)
+  assert.doesNotMatch(html, /data-action="credit"/)
+  assert.doesNotMatch(html, /<bad>/)
+  assert.match(html, /paymentHash/)
+})
+
+test('inbox with no payment options retains the free message view', async () => {
+  const {context} = await publicPage()
+  assert.equal(vm.runInContext('state.inbox = {}; renderBilling()', context), '')
+})

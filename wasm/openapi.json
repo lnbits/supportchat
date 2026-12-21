@@ -32,19 +32,64 @@
         "updatedAt"
       ],
       "properties": {
-        "id": {"type": "string"},
-        "name": {"type": "string"},
-        "welcomeMessage": {"type": "string"},
-        "isActive": {"type": "boolean"},
-        "accentColor": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
-        "launcherText": {"type": "string"},
-        "offlineMessage": {"type": "string"},
-        "officeHoursEnabled": {"type": "boolean"},
-        "officeHoursStart": {"type": "integer", "minimum": 0, "maximum": 23},
-        "officeHoursEnd": {"type": "integer", "minimum": 0, "maximum": 23},
-        "isOnline": {"type": "boolean"},
-        "createdAt": {"type": "integer", "format": "int64"},
-        "updatedAt": {"type": "integer", "format": "int64"}
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "welcomeMessage": {
+          "type": "string"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "launcherText": {
+          "type": "string"
+        },
+        "offlineMessage": {
+          "type": "string"
+        },
+        "officeHoursEnabled": {
+          "type": "boolean"
+        },
+        "officeHoursStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "officeHoursEnd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500000,
+          "description": "Millisats per Unicode character"
+        },
+        "tips": {
+          "type": "boolean"
+        },
+        "topup": {
+          "type": "boolean"
+        }
       }
     },
     "Conversation": {
@@ -138,36 +183,157 @@
     "CreateInboxRequest": {
       "type": "object",
       "properties": {
-        "id": {"type": "string", "maxLength": 128},
-        "name": {"type": "string", "maxLength": 80},
-        "welcomeMessage": {"type": "string", "maxLength": 280},
-        "isActive": {"type": "boolean"},
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "isActive": {
+          "type": "boolean"
+        },
         "accentColor": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
         },
-        "launcherText": {"type": "string", "maxLength": 40},
-        "offlineMessage": {"type": "string", "maxLength": 280},
-        "officeHoursEnabled": {"type": "boolean"},
-        "officeHoursStart": {"type": "integer", "minimum": 0, "maximum": 23},
-        "officeHoursEnd": {"type": "integer", "minimum": 0, "maximum": 23}
+        "launcherText": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "offlineMessage": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "officeHoursEnabled": {
+          "type": "boolean"
+        },
+        "officeHoursStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "officeHoursEnd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500000,
+          "description": "Millisats per Unicode character"
+        },
+        "tips": {
+          "type": "boolean"
+        },
+        "topup": {
+          "type": "boolean"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "split": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "reminder": {
+          "type": "string",
+          "enum": [
+            "",
+            "nostr",
+            "email",
+            "telegram"
+          ]
+        }
       }
     },
     "UpdateInboxRequest": {
       "type": "object",
       "properties": {
-        "name": {"type": "string", "maxLength": 80},
-        "welcomeMessage": {"type": "string", "maxLength": 280},
-        "isActive": {"type": "boolean"},
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "isActive": {
+          "type": "boolean"
+        },
         "accentColor": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
         },
-        "launcherText": {"type": "string", "maxLength": 40},
-        "offlineMessage": {"type": "string", "maxLength": 280},
-        "officeHoursEnabled": {"type": "boolean"},
-        "officeHoursStart": {"type": "integer", "minimum": 0, "maximum": 23},
-        "officeHoursEnd": {"type": "integer", "minimum": 0, "maximum": 23}
+        "launcherText": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "offlineMessage": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "officeHoursEnabled": {
+          "type": "boolean"
+        },
+        "officeHoursStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "officeHoursEnd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500000,
+          "description": "Millisats per Unicode character"
+        },
+        "tips": {
+          "type": "boolean"
+        },
+        "topup": {
+          "type": "boolean"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "split": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "reminder": {
+          "type": "string",
+          "enum": [
+            "",
+            "nostr",
+            "email",
+            "telegram"
+          ]
+        }
       }
     },
     "UpdateConversationRequest": {
@@ -175,19 +341,42 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["open", "pending", "snoozed", "resolved"]
+          "enum": [
+            "open",
+            "pending",
+            "snoozed",
+            "resolved"
+          ]
         },
         "priority": {
           "type": "string",
-          "enum": ["low", "normal", "high", "urgent"]
+          "enum": [
+            "low",
+            "normal",
+            "high",
+            "urgent"
+          ]
         },
         "tags": {
           "oneOf": [
-            {"type": "array", "items": {"type": "string"}},
-            {"type": "string"}
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "string"
+            }
           ]
         },
-        "snoozedUntil": {"type": "integer", "format": "int64"}
+        "snoozedUntil": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "agentAddress": {
+          "type": "string"
+        }
       }
     },
     "ReplyConversationRequest": {
@@ -405,18 +594,34 @@
     },
     "StartConversationResponse": {
       "type": "object",
-      "required": ["ok", "data"],
+      "required": [
+        "ok",
+        "data"
+      ],
       "properties": {
-        "ok": {"type": "boolean", "enum": [true]},
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
         "data": {
           "type": "object",
-          "required": ["inbox", "conversation", "messages"],
+          "required": [
+            "conversation"
+          ],
           "properties": {
-            "inbox": {"$ref": "#/schemas/Inbox"},
-            "conversation": {"$ref": "#/schemas/Conversation"},
-            "messages": {
-              "type": "array",
-              "items": {"$ref": "#/schemas/Message"}
+            "inbox": {
+              "$ref": "#/schemas/Inbox"
+            },
+            "conversation": {
+              "$ref": "#/schemas/Conversation"
+            },
+            "message": {
+              "$ref": "#/schemas/Message"
+            },
+            "payment": {
+              "type": "object"
             }
           }
         }
@@ -424,35 +629,76 @@
     },
     "PublicConversationResponse": {
       "type": "object",
-      "required": ["ok", "data"],
+      "required": [
+        "ok",
+        "data"
+      ],
       "properties": {
-        "ok": {"type": "boolean", "enum": [true]},
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
         "data": {
           "type": "object",
-          "required": ["inbox", "conversation", "messages", "total"],
+          "required": [
+            "inbox",
+            "conversation",
+            "messages",
+            "total"
+          ],
           "properties": {
-            "inbox": {"$ref": "#/schemas/Inbox"},
-            "conversation": {"$ref": "#/schemas/Conversation"},
+            "inbox": {
+              "$ref": "#/schemas/Inbox"
+            },
+            "conversation": {
+              "$ref": "#/schemas/Conversation"
+            },
             "messages": {
               "type": "array",
-              "items": {"$ref": "#/schemas/Message"}
+              "items": {
+                "$ref": "#/schemas/Message"
+              }
             },
-            "total": {"type": "integer"}
+            "total": {
+              "type": "integer"
+            },
+            "billing": {
+              "type": "object"
+            }
           }
         }
       }
     },
     "PublicMessageResponse": {
       "type": "object",
-      "required": ["ok", "data"],
+      "required": [
+        "ok",
+        "data"
+      ],
       "properties": {
-        "ok": {"type": "boolean", "enum": [true]},
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
         "data": {
           "type": "object",
-          "required": ["conversation", "message"],
+          "required": [
+            "conversation"
+          ],
           "properties": {
-            "conversation": {"$ref": "#/schemas/Conversation"},
-            "message": {"$ref": "#/schemas/Message"}
+            "conversation": {
+              "$ref": "#/schemas/Conversation"
+            },
+            "message": {
+              "$ref": "#/schemas/Message"
+            },
+            "payment": {
+              "type": "object"
+            }
           }
         }
       }
@@ -1142,6 +1388,61 @@
         "404": {"$ref": "#/commonResponses/404"},
         "413": {"$ref": "#/commonResponses/413"}
       }
+    },
+    "wallets": {
+      "summary": "List owned receiving wallets"
+    },
+    "charge": {
+      "summary": "Create a tip or balance invoice",
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "tip",
+                    "credit"
+                  ]
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "reconcile": {
+      "summary": "Check settled visitor invoices",
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "paymentHash": {
+                  "type": "string",
+                  "description": "Specific payment hash for recovery"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fund": {
+      "summary": "LNURL-pay conversation credit",
+      "x-lnbits-local-lnurl": true
+    },
+    "callback": {
+      "summary": "Issue a conversation credit invoice",
+      "x-lnbits-local-lnurl": true
     }
   }
 }
