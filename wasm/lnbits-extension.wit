@@ -27,8 +27,16 @@ interface host {
   storage-start-transaction: func() -> transaction;
   storage-commit-transaction: func(request: transaction) -> outcome;
   storage-rollback-transaction: func(request: transaction) -> outcome;
-  record refresh-payment-request { wallet-id: string, checking-id: string }
-  record refresh-payment-response { checking-id: string, payment-hash: string, status: string, amount-msat: u64, fee-msat: u64, pending: bool, success: bool }
+  record list-payments-request {
+    wallet-id: string, limit: option<u32>, cursor: option<string>, %from: option<u32>, to: option<u32>,
+    direction: option<string>, status: option<string>, tag: option<string>
+  }
+  record wallet-payment-summary {
+    payment-hash: string, amount-msat: s64, fee-msat: u64, status: string, timestamp: u32,
+    memo: option<string>, tag: option<string>
+  }
+  record list-payments-response { items: list<wallet-payment-summary>, next-cursor: option<string> }
+  list-payments: func(request: list-payments-request) -> list-payments-response;
   record pay-invoice-request {
     wallet-id: string, payment-request: string, max-sat: option<u64>,
     description: string, extra: list<tuple<string,string>>
@@ -38,7 +46,6 @@ interface host {
     status: option<string>, amount-msat: u64, fee-msat: u64, pending: bool, success: bool,
     payment-request: option<string>
   }
-  refresh-payment: func(request: refresh-payment-request) -> refresh-payment-response;
   pay-invoice: func(request: pay-invoice-request) -> pay-response;
   record storage-get-request { table: string, id: string, tx-id: option<string> }
   record storage-get-response { data-json: option<string> }
@@ -92,7 +99,17 @@ interface scheduler {
 }
 
 
+interface utils-currencies {
+  record currency-request { currency: string }
+  record currency-rate { rate: f64, price: f64 }
+  record currencies { currencies: list<string> }
+  list-currencies: func() -> currencies;
+  rate: func(request: currency-request) -> currency-rate;
+}
 interface utils-lightning {
+  record preimage-request { preimage: string, payment-hash: string }
+  record preimage-response { valid: bool }
+  verify-preimage: func(request: preimage-request) -> preimage-response;
   record random-secret-and-hash-request { length: u32 }
   record random-secret-and-hash-response { secret: string, hash: string }
   random-secret-and-hash: func(request: random-secret-and-hash-request) -> random-secret-and-hash-response;
@@ -106,6 +123,12 @@ world supportchat {
   import host;
   import scheduler;
   import utils-lightning;
+  import utils-currencies;
+  export payouts: func(request-json: string) -> string;
+  export recover-split: func(request-json: string) -> string;
+  export agent-grant: func(request-json: string) -> string;
+  export agent-chat: func(request-json: string) -> string;
+  export quote: func(request-json: string) -> string;
   export wallets: func(request-json: string) -> string;
   export charge: func(request-json: string) -> string;
   export reconcile: func(request-json: string) -> string;

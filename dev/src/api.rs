@@ -1,4 +1,8 @@
 pub use crate::billing::{charge, reconcile, record_payment, remind, wallets};
+pub use crate::{
+    agents::{agent_chat, agent_grant},
+    payouts::{payouts, recover_split},
+};
 use crate::{billing, host, input::*, views as v, Reply};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -60,7 +64,7 @@ pub fn list_conversations(r: &Value) -> Reply {
     )?;
     let messages = host::page(
         MSG,
-        json!({"filters":{"inbox_id":inbox["id"]},"sortBy":"created_at","limit":1000}),
+        json!({"filters":{"inbox_id":inbox["id"]},"sortBy":"created_at","descending":true,"limit":1000}),
     )?;
     let mut groups: HashMap<&str, Vec<&Value>> = HashMap::new();
     for m in &messages.rows {
@@ -102,6 +106,7 @@ pub fn list_messages(r: &Value) -> Reply {
     )?;
     let mut opts = options(r, 200, &["sender_name", "body"], "created_at");
     opts["filters"] = json!({"conversation_id":c["id"]});
+    opts["descending"] = json!(true);
     let messages = host::page(MSG, opts.clone())?;
     let notes = host::page(NOTES, opts)?;
     let mut rows: Vec<_> = messages
@@ -115,24 +120,35 @@ pub fn list_messages(r: &Value) -> Reply {
         json!({"conversation":v::private_conversation(&c,&[]),"splits":payouts.rows,"messages":rows,"total":messages.total+notes.total}),
     )
 }
+pub fn quote(r: &Value) -> Reply {
+    let c = lookup(r, CONV, true)?;
+    let inbox = load(INBOX, s(&c["inbox_id"]), true)?;
+    Ok(json!({"amount":billing::message_price(&body(r)?,&inbox)?}))
+}
 pub fn reply_conversation(r: &Value) -> Reply {
     let mut c = lookup(r, CONV, false)?;
     load(INBOX, s(&c["inbox_id"]), false)?;
     let now = host::now();
     let m = json!({"id":host::id("msg"),"conversation_id":c["id"],"inbox_id":c["inbox_id"],"sender_type":"agent","sender_name":v::text(&r["name"],80,"Support"),"body":body(r)?,"created_at":now});
-    host::set(MSG, &m)?;
     merge(
         &mut c,
         json!({"status":"open","snoozed_until":0,"agent_last_read_at":now,"updated_at":now,"last_message_at":now}),
     );
-    host::set(CONV, &c)?;
-    publish(&c, "message.created", Some(&m));
+    host::transaction(|tx| {
+        host::set_in(MSG, &m, Some(tx.into()))?;
+        host::set_in(CONV, &c, Some(tx.into()))
+    })?;
+    publish(&c, "message.created");
     Ok(json!({"conversation":v::private_conversation(&c,&[]),"message":v::message(&m,false)}))
 }
 pub fn update_conversation(r: &Value) -> Reply {
     let mut c = lookup(r, CONV, false)?;
     if let Some(agent) = r.get("agentAddress") {
-        c["assigned_agent"] = billing::address(agent)?.into();
+        let next = billing::address(agent)?;
+        if c["assigned_agent"] != next {
+            c["access_id"] = "".into();
+        }
+        c["assigned_agent"] = next.into();
     }
     c["status"] = v::choice(
         r.get("status").unwrap_or(&c["status"]),
@@ -140,6 +156,9 @@ pub fn update_conversation(r: &Value) -> Reply {
         "open",
     )
     .into();
+    if c["status"] == "resolved" {
+        c["access_id"] = "".into();
+    }
     c["priority"] = v::choice(
         r.get("priority").unwrap_or(&c["priority"]),
         &v::PRIORITIES,
@@ -155,7 +174,7 @@ pub fn update_conversation(r: &Value) -> Reply {
     .into();
     c["updated_at"] = host::now().into();
     host::set(CONV, &c)?;
-    publish(&c, "conversation.updated", None);
+    publish(&c, "conversation.updated");
     Ok(json!({"conversation":v::private_conversation(&c,&[])}))
 }
 pub fn resolve_conversation(r: &Value) -> Reply {
@@ -163,10 +182,10 @@ pub fn resolve_conversation(r: &Value) -> Reply {
     load(INBOX, s(&c["inbox_id"]), false)?;
     merge(
         &mut c,
-        json!({"status":"resolved","snoozed_until":0,"updated_at":host::now()}),
+        json!({"status":"resolved","access_id":"","snoozed_until":0,"updated_at":host::now()}),
     );
     host::set(CONV, &c)?;
-    publish(&c, "conversation.resolved", None);
+    publish(&c, "conversation.resolved");
     Ok(json!({"conversation":v::private_conversation(&c,&[])}))
 }
 pub fn mark_conversation_read(r: &Value) -> Reply {
@@ -231,9 +250,17 @@ pub fn start_conversation(r: &Value) -> Reply {
     } else {
         v::text(&r["subject"], 120, &clean(&json!(body), 80))
     };
-    let c = json!({"id":host::id("chat"),"inbox_id":inbox["id"],"visible":!paid,"assigned_agent":"","visitor_name":v::text(&r["name"],80,"Guest"),"visitor_email":clean(&r["email"],160),"subject":subject,"status":"open","priority":"normal","tags":[],"agent_last_read_at":0,"snoozed_until":0,"created_at":now,"updated_at":now,"last_message_at":now});
+    let c = json!({"id":host::id("chat"),"inbox_id":inbox["id"],"visible":!paid,"assigned_agent":"","access_id":"","visitor_name":v::text(&r["name"],80,"Guest"),"visitor_email":clean(&r["email"],160),"subject":subject,"status":"open","priority":"normal","tags":[],"agent_last_read_at":0,"snoozed_until":0,"created_at":now,"updated_at":now,"last_message_at":now});
+    let amount = billing::message_price(&body, &inbox)?;
     host::set(CONV, &c)?;
-    billing::visitor(&inbox, &c, &body, s(&c["visitor_name"]))
+    billing::visitor(
+        &inbox,
+        &c,
+        &body,
+        s(&c["visitor_name"]),
+        amount,
+        &Value::Null,
+    )
 }
 pub fn get_public_conversation(r: &Value) -> Reply {
     let c = lookup(r, CONV, true)?;
@@ -241,16 +268,21 @@ pub fn get_public_conversation(r: &Value) -> Reply {
     let (limit, offset) = pagination(r, 200);
     let p = host::page(
         MSG,
-        json!({"filters":{"conversation_id":c["id"]},"sortBy":"created_at","limit":limit,"offset":offset}),
+        json!({"filters":{"conversation_id":c["id"]},"sortBy":"created_at","descending":true,"limit":limit,"offset":offset}),
     )?;
     Ok(
-        json!({"inbox":v::inbox(&inbox),"conversation":v::conversation(&c),"billing":billing::snapshot(&inbox,&c)?,"messages":p.rows.iter().map(|m|v::message(m,false)).collect::<Vec<_>>(),"total":p.total}),
+        json!({"inbox":v::inbox(&inbox),"conversation":v::conversation(&c),"billing":billing::snapshot(&inbox,&c)?,"messages":p.rows.iter().rev().map(|m|v::message(m,false)).collect::<Vec<_>>(),"total":p.total}),
     )
 }
 pub fn post_public_message(r: &Value) -> Reply {
     let c = lookup(r, CONV, true)?;
     if c["status"] == "resolved" {
         return Err("This conversation has been resolved.".into());
+    }
+    let text = body(r)?;
+    let name = v::text(&r["name"], 80, string_or(&c["visitor_name"], "Guest"));
+    if let Some(result) = billing::replay(&c, &text, &name, r)? {
+        return Ok(result);
     }
     let now = host::now();
     let p = host::page(
@@ -270,8 +302,10 @@ pub fn post_public_message(r: &Value) -> Reply {
     billing::visitor(
         &inbox,
         &c,
-        &body(r)?,
-        &v::text(&r["name"], 80, string_or(&c["visitor_name"], "Guest")),
+        &text,
+        &name,
+        billing::message_price(&text, &inbox)?,
+        r,
     )
 }
 fn save_inbox(r: &Value, new: bool) -> Reply {
@@ -329,12 +363,14 @@ fn load(table: &str, id: &str, public: bool) -> Reply {
         Ok(row)
     }
 }
-pub(crate) fn publish(c: &Value, event: &str, msg: Option<&Value>) {
-    let mut payload = json!({"type":event,"conversation":v::conversation(c)});
-    if let Some(m) = msg {
-        payload["message"] = v::message(m, false);
+pub(crate) fn publish(c: &Value, event: &str) {
+    host::publish(
+        &format!("conversation:{}", s(&c["id"])),
+        json!({"type":event}),
+    );
+    if s(&c["inbox_id"]).len() > 122 {
+        return;
     }
-    host::publish(&format!("conversation:{}", s(&c["id"])), payload.clone());
     host::publish(
         &format!("inbox:{}", s(&c["inbox_id"])),
         json!({"type":"refresh"}),

@@ -161,7 +161,7 @@ pub fn status(hash: &str, source: &str) -> wit::InvoiceStatusResponse {
     })
 }
 
-pub fn ensure_job() -> Result<(), String> {
+pub fn ensure_job(handler: &str, cron: &str) -> Result<(), String> {
     use crate::lnbits::extension::scheduler as jobs;
     let list = jobs::list_schedules(&jobs::ListRequest {
         scope: "user".into(),
@@ -170,16 +170,16 @@ pub fn ensure_job() -> Result<(), String> {
     });
     let jobs: Vec<Value> =
         serde_json::from_str(&list.schedules_json).map_err(|_| "Invalid schedule list.")?;
-    if let Some(job) = jobs.iter().find(|j| j["handler"] == "remind") {
+    if let Some(job) = jobs.iter().find(|j| j["handler"] == handler) {
         if job["enabled"] != true {
-            return Err("Enable the paused chat reminder schedule first.".into());
+            return Err("Enable the paused chat schedule first.".into());
         }
         return Ok(());
     }
     jobs::set_schedule(&jobs::Settings {
         id: None,
-        handler: "remind".into(),
-        cron_expression: "*/5 * * * *".into(),
+        handler: handler.into(),
+        cron_expression: cron.into(),
         timezone: "UTC".into(),
         payload_json: "{}".into(),
         enabled: true,

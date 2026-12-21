@@ -132,6 +132,31 @@
         "name": "remind",
         "visibility": "event",
         "sync": true
+      },
+      {
+        "name": "payouts",
+        "visibility": "event",
+        "sync": true
+      },
+      {
+        "name": "recover-split",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "agent-grant",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "agent-chat",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "quote",
+        "visibility": "public",
+        "sync": true
       }
     ]
   },
@@ -156,6 +181,11 @@
       "path_params": {
         "conversation_id": "conversationId"
       }
+    },
+    {
+      "path": "/supportchat/agent",
+      "entrypoint": "ui/agent.html",
+      "auth": "public"
     }
   ],
   "openapi": "wasm/openapi.json",
@@ -391,6 +421,50 @@
         "fund_id": "fundId"
       },
       "response_mode": "http"
+    },
+    {
+      "path": "/splits/{split_id}/recover",
+      "method": "POST",
+      "auth": "user",
+      "export": "recover-split",
+      "path_params": {
+        "split_id": "splitId"
+      }
+    },
+    {
+      "path": "/conversations/{conversation_id}/access",
+      "method": "POST",
+      "auth": "user",
+      "export": "agent-grant",
+      "path_params": {
+        "conversation_id": "conversationId"
+      }
+    },
+    {
+      "path": "/agent/{access_id}",
+      "method": "POST",
+      "auth": "public",
+      "export": "agent-chat",
+      "path_params": {
+        "access_id": "accessId"
+      },
+      "ownerContext": {
+        "table": "agent_grants",
+        "idParam": "accessId"
+      }
+    },
+    {
+      "path": "/public/conversations/{conversation_id}/quote",
+      "method": "POST",
+      "auth": "public",
+      "export": "quote",
+      "path_params": {
+        "conversation_id": "conversationId"
+      },
+      "ownerContext": {
+        "table": "conversations",
+        "idParam": "conversationId"
+      }
     }
   ],
   "permissions": [
@@ -447,11 +521,17 @@
     },
     {
       "id": "scheduler.user",
-      "description": "Check unread support conversations for opted-in reminders.",
+      "description": "Schedule approved payouts and optional unread notifications.",
       "policies": [
         {
           "handler": "remind",
           "cron_expression": "*/5 * * * *",
+          "timezone": "UTC",
+          "max_jobs_per_user": 1
+        },
+        {
+          "handler": "payouts",
+          "cron_expression": "* * * * *",
           "timezone": "UTC",
           "max_jobs_per_user": 1
         }
@@ -460,6 +540,10 @@
     {
       "id": "notifications.send_user_notification",
       "description": "Notify the inbox owner using saved LNbits channels."
+    },
+    {
+      "id": "wallet.payments.read",
+      "description": "Check outgoing Support Chat payments for interrupted agent transfers."
     }
   ],
   "events": {

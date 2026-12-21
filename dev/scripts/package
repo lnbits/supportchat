@@ -1,0 +1,23 @@
+"""Create the installable ZIP without development sources."""
+
+import hashlib
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+root = Path(__file__).resolve().parents[2]
+dist = root / "dist"
+dist.mkdir(exist_ok=True)
+target = dist / "supportchat.zip"
+paths = [
+    root / p
+    for p in ("config.json", "manifest.json", "README.md", "THIRD_PARTY_LICENSE")
+]
+for directory in ("static", "storage", "ui", "wasm"):
+    paths.extend(p for p in (root / directory).rglob("*") if p.is_file())
+with ZipFile(target, "w") as archive:
+    for path in sorted(paths):
+        assert not path.is_symlink() and not path.name.startswith(".")
+        name = "supportchat/" + path.relative_to(root).as_posix()
+        archive.writestr(ZipInfo(name), path.read_bytes(), compress_type=ZIP_DEFLATED)
+digest = hashlib.sha256(target.read_bytes()).hexdigest()
+(dist / "SHA256SUMS").write_text(f"{digest}  {target.name}\n")

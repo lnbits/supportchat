@@ -82,6 +82,10 @@
         {
           "name": "reminder",
           "type": "string"
+        },
+        {
+          "name": "currency",
+          "type": "string"
         }
       ]
     },
@@ -146,6 +150,10 @@
         },
         {
           "name": "assigned_agent",
+          "type": "string"
+        },
+        {
+          "name": "access_id",
           "type": "string"
         }
       ]
@@ -379,6 +387,58 @@
         {
           "name": "created_at",
           "type": "integer"
+        }
+      ]
+    },
+    "agent_grants": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "digest",
+          "type": "string"
+        },
+        {
+          "name": "permission",
+          "type": "string"
+        },
+        {
+          "name": "expires",
+          "type": "integer"
+        }
+      ]
+    },
+    "dispatches": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "split_id",
+          "type": "string"
+        }
+      ]
+    },
+    "debits": {
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "message_id",
+          "type": "string"
         }
       ]
     }

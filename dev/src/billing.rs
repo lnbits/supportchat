@@ -1,3 +1,4 @@
+use crate::lnbits::extension::utils_currencies as currencies;
 // Visitor capabilities are unguessable conversation IDs. A wallet sees only a
 // separate funding ID. Never expose a thread URL, message or email on LNURL.
 use crate::{api::publish, host, input::*, lnbits::extension::host as wit, views as v, Reply};
@@ -6,7 +7,7 @@ use serde_json::{json, Value};
 const MAX_SAT: i64 = 1_000_000;
 const META: &str = r#"[["text/plain","Support chat credit"]]"#;
 pub fn wallets(_: &Value) -> Reply {
-    Ok(json!({"wallets":host::wallets()}))
+    Ok(json!({"wallets":host::wallets(),"currencies":currencies::list_currencies().currencies}))
 }
 pub fn private_inbox(row: &Value) -> Value {
     let mut result = v::inbox(row);
@@ -55,6 +56,16 @@ fn valid_origin(origin: &str) -> bool {
 }
 pub fn configure(row: &mut Value, r: &Value) -> Result<(), String> {
     let wallet = s(&row["wallet"]).to_owned();
+    let currency = string_or(r.get("currency").unwrap_or(&row["currency"]), "sat");
+    if currency != "sat"
+        && !currencies::list_currencies()
+            .currencies
+            .iter()
+            .any(|c| c == currency)
+    {
+        return Err("Choose a supported currency.".into());
+    }
+    row["currency"] = json!(currency);
     for k in [
         "wallet", "rate", "topup", "tips", "agent", "split", "origin", "reminder",
     ] {
@@ -102,13 +113,36 @@ pub fn configure(row: &mut Value, r: &Value) -> Result<(), String> {
     {
         return Err("Choose an owned Lightning wallet.".into());
     }
+    if i(&row["split"]) > 0 && i(&row["rate"]) > 0 {
+        host::ensure_job("payouts", "* * * * *")?;
+    }
     match s(&row["reminder"]) {
         "" => (),
-        "email" | "telegram" | "nostr" => host::ensure_job()?,
+        "email" | "telegram" | "nostr" => host::ensure_job("remind", "*/5 * * * *")?,
         _ => return Err("Unsupported reminder channel.".into()),
     }
     Ok(())
 }
+pub fn message_price(body: &str, inbox: &Value) -> Result<i64, String> {
+    let rate = i(&inbox["rate"]);
+    let currency = string_or(&inbox["currency"], "sat");
+    if rate == 0 || currency == "sat" {
+        return price(body, rate);
+    }
+    let conversion = currencies::rate(&currencies::CurrencyRequest {
+        currency: currency.into(),
+    });
+    fiat(body.chars().count(), rate, conversion.rate)
+}
+
+fn fiat(chars: usize, rate: i64, sats: f64) -> Result<i64, String> {
+    let amount = ((chars as i64 * rate) as f64 * sats / 1000.).ceil();
+    if !sats.is_finite() || sats <= 0. || !(1.0..=MAX_SAT as f64).contains(&amount) {
+        return Err("Price unavailable or above the payment limit.".into());
+    }
+    Ok(amount as i64)
+}
+
 fn price(body: &str, rate: i64) -> Result<i64, String> {
     let amount = (body.chars().count() as i64 * rate + 999) / 1000;
     if rate < 0 || amount > MAX_SAT {
@@ -262,14 +296,45 @@ pub fn snapshot(inbox: &Value, c: &Value) -> Reply {
     let payments:Vec<_>=pending.iter().filter(|p|p["kind"]!="credit"||p["sender"]!="").map(|p|json!({"id":p["id"],"amount":p["amount"],"invoice":p["invoice"],"kind":p["kind"],"createdAt":p["created_at"]})).collect();
     Ok(json!({"credit":i(&bal["credit"]),"fundUrl":fund,"pending":payments}))
 }
-pub fn visitor(inbox: &Value, c: &Value, body: &str, name: &str) -> Reply {
-    let amount = price(body, i(&inbox["rate"]))?;
+pub fn replay(c: &Value, body: &str, name: &str, r: &Value) -> Result<Option<Value>, String> {
+    let Some(key) = r.get("requestId") else {
+        return Ok(None);
+    };
+    let id = s(key);
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Use a unique 32-digit hex request ID.".into());
+    }
+    let prior = host::get("debits", id)?;
+    if prior.is_null() {
+        return Ok(None);
+    }
+    if prior["conversation_id"] != c["id"] {
+        return Err("Request ID already used.".into());
+    }
+    let message = row("messages", s(&prior["message_id"]))?;
+    if message["body"] != body || message["sender_name"] != name {
+        return Err("Request ID already used.".into());
+    }
+    Ok(Some(
+        json!({"conversation":v::conversation(c),"message":v::message(&message,false)}),
+    ))
+}
+
+pub fn visitor(inbox: &Value, c: &Value, body: &str, name: &str, amount: i64, r: &Value) -> Reply {
     let bill = charge_row(inbox, c, "message", amount, body, name)?;
     let mut data = json!({"conversation":v::conversation(c),"inbox":v::inbox(inbox)});
     if amount > 0 && i(&host::get("balances", s(&c["id"]))?["credit"]) < amount {
+        if r.get("requestId").is_some() {
+            return Err("Credit changed. Check the balance before sending.".into());
+        }
         data["payment"] = issue(bill, None)?;
     } else {
-        data["message"] = deliver(&bill, false)?;
+        if amount > 0
+            && (r["maxDebit"].as_i64().unwrap_or(0) < amount || r.get("requestId").is_none())
+        {
+            return Err("Confirm the current credit cost before sending.".into());
+        }
+        data["message"] = deliver(&bill, false, r["requestId"].as_str())?;
     }
     Ok(data)
 }
@@ -288,7 +353,7 @@ fn settle(b: &Value) -> Result<bool, String> {
     }
     let status = host::status(s(&b["hash"]), s(&b["id"]));
     if paid(b, &status) {
-        deliver(b, true)?;
+        deliver(b, true, None)?;
         return Ok(true);
     }
     if status.failed && !status.paid && !status.pending {
@@ -351,7 +416,7 @@ fn delta(credit: i64, b: &Value, invoice: bool) -> Result<i64, String> {
 }
 // Claim the receipt, change balance, append the paid message and reserve the
 // agent share together. No network calls are made while the transaction is open.
-fn deliver(b: &Value, invoice: bool) -> Reply {
+fn deliver(b: &Value, invoice: bool, request_id: Option<&str>) -> Reply {
     let id = s(&b["conversation_id"]);
     let (inbox, mut c) = thread(id)?;
     let now = host::now();
@@ -359,6 +424,16 @@ fn deliver(b: &Value, invoice: bool) -> Reply {
     let share = json!({"id":b["id"],"conversation_id":id,"agent":b["agent"],"wallet":b["wallet"],"amount":b["share"],"state":"reserved","hash":"","created_at":now});
     host::transaction(|tx| {
         let token = || Some(tx.to_owned());
+        if let Some(key) = request_id {
+            if !host::get_in("debits", key, token())?.is_null() {
+                return Err("Request ID already used.".into());
+            }
+            host::set_in(
+                "debits",
+                &json!({"id":key,"conversation_id":id,"message_id":b["id"]}),
+                token(),
+            )?;
+        }
         if invoice {
             if host::get_in("charges", s(&b["id"]), token())? != *b {
                 return Err("Receipt changed.".into());
@@ -395,45 +470,13 @@ fn deliver(b: &Value, invoice: bool) -> Reply {
         }
         Ok(())
     })?;
-    if i(&b["share"]) > 0 {
-        payout(share)?;
-    }
     if b["kind"] == "credit" {
-        publish(&c, "credit.changed", None);
+        publish(&c, "credit.changed");
         Ok(Value::Null)
     } else {
-        publish(&c, "message.created", Some(&msg));
+        publish(&c, "message.created");
         Ok(v::message(&msg, false))
     }
-}
-// A reserved or uncertain transfer always needs human reconciliation. Replaying
-// a receipt or refreshing a conversation never initiates a second transfer.
-fn payout(mut split: Value) -> Result<(), String> {
-    let sats = i(&split["amount"]) as u64;
-    let p = wit::pay_lnurl(&wit::LnurlRequest {
-        wallet_id: s(&split["wallet"]).into(),
-        lnurl: s(&split["agent"]).into(),
-        amount: sats as f64,
-        currency: "sat".into(),
-        comment: None,
-        description: format!("Support share {}", s(&split["id"])),
-        max_sat: Some(sats),
-        extra: vec![("share".into(), s(&split["id"]).into())],
-        fetch_only: false,
-    });
-    split["state"] = if p.ok
-        && p.success
-        && !p.pending
-        && p.amount_msat == sats * 1000
-        && p.payment_hash.is_some()
-    {
-        "paid"
-    } else {
-        "review"
-    }
-    .into();
-    split["hash"] = p.payment_hash.unwrap_or_default().into();
-    host::set("splits", &split)
 }
 pub fn remind(_: &Value) -> Reply {
     let now = host::now() as i64;
@@ -481,6 +524,13 @@ mod tests {
         assert_eq!(price("abc", 500), Ok(2));
         assert_eq!(price("hello", 0), Ok(0));
         assert!(price("x", -1).is_err());
+    }
+    #[test]
+    fn fiat_prices_require_a_positive_bounded_quote() {
+        assert_eq!(fiat(3, 5, 1110.), Ok(17));
+        for n in [0., -1., f64::NAN, f64::INFINITY, 1e15] {
+            assert!(fiat(3, 5, n).is_err());
+        }
     }
     #[test]
     fn amount_is_whole_sats_and_bounded() {

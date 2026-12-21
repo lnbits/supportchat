@@ -1,7 +1,9 @@
+mod agents;
 mod api;
 mod billing;
 mod host;
 mod input;
+mod payouts;
 mod views;
 
 use serde_json::{json, Value};
@@ -58,6 +60,11 @@ routes!(
     get_public_conversation,
     post_public_message,
     wallets,
+    recover_split,
+    payouts,
+    agent_grant,
+    agent_chat,
+    quote,
     charge,
     reconcile,
     record_payment,

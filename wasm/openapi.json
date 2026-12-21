@@ -78,11 +78,12 @@
           "type": "integer",
           "format": "int64"
         },
+        "currency": {"type": "string", "default": "sat"},
         "rate": {
           "type": "integer",
           "minimum": 0,
           "maximum": 500000,
-          "description": "Millisats per Unicode character"
+          "description": "Thousandths of a sat or selected currency per Unicode character"
         },
         "tips": {
           "type": "boolean"
@@ -223,11 +224,12 @@
           "minimum": 0,
           "maximum": 23
         },
+        "currency": {"type": "string", "default": "sat"},
         "rate": {
           "type": "integer",
           "minimum": 0,
           "maximum": 500000,
-          "description": "Millisats per Unicode character"
+          "description": "Thousandths of a sat or selected currency per Unicode character"
         },
         "tips": {
           "type": "boolean"
@@ -299,11 +301,12 @@
           "minimum": 0,
           "maximum": 23
         },
+        "currency": {"type": "string", "default": "sat"},
         "rate": {
           "type": "integer",
           "minimum": 0,
           "maximum": 500000,
-          "description": "Millisats per Unicode character"
+          "description": "Thousandths of a sat or selected currency per Unicode character"
         },
         "tips": {
           "type": "boolean"
@@ -412,6 +415,8 @@
       "type": "object",
       "required": ["body"],
       "properties": {
+        "maxDebit": {"type": "integer", "minimum": 0, "description": "Maximum authorized credit debit in sats"},
+        "requestId": {"type": "string", "description": "Unique 32-digit hex ID for a prepaid message"},
         "name": {"type": "string", "maxLength": 80},
         "body": {"type": "string", "maxLength": 2000},
         "message": {"type": "string", "maxLength": 2000}
@@ -1436,6 +1441,10 @@
         }
       }
     },
+    "recover-split": {"summary": "Verify a reserved agent transfer against outgoing payment history"},
+    "agent-grant": {"summary": "Set or revoke agent access", "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"permission": {"type": "string", "enum": ["read", "reply", "revoke"]}}}}}}},
+    "agent-chat": {"summary": "View or reply with an agent code", "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"secret": {"type": "string"}, "body": {"type": "string", "maxLength": 2000}}}}}}},
+    "quote": {"summary": "Quote a message price in sats", "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/schemas/PublicMessageRequest"}}}}},
     "fund": {
       "summary": "LNURL-pay conversation credit",
       "x-lnbits-local-lnurl": true

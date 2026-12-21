@@ -242,6 +242,78 @@
       "field": "assigned_agent",
       "type": "string",
       "default": ""
+    },
+    {
+      "op": "add_field",
+      "table": "inboxes",
+      "field": "currency",
+      "type": "string",
+      "default": "sat"
+    },
+    {
+      "op": "add_field",
+      "table": "conversations",
+      "field": "access_id",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "op": "create_table",
+      "table": "agent_grants",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "digest",
+          "type": "string"
+        },
+        {
+          "name": "permission",
+          "type": "string"
+        },
+        {
+          "name": "expires",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "dispatches",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "split_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "debits",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "conversation_id",
+          "type": "string"
+        },
+        {
+          "name": "message_id",
+          "type": "string"
+        }
+      ]
     }
   ]
 }
